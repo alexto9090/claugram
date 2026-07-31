@@ -47,13 +47,29 @@ Upstream tdesktop core (untouched) + 36 submodules (never forked)
 | Branch | Role |
 |---|---|
 | `upstream-mirror` | Pristine mirror of `upstream/dev`; bot-updated, never committed to |
-| `main` | ClauGram: upstream + patch set; releases tag from here |
-| `merge/upstream-YYYYMMDD` | Short-lived bot branches; auto-PR into `main` |
+| `main` | ClauGram: **latest upstream release tag** + patch set; releases tag from here |
+| `merge/upstream-vX.Y.Z` | Short-lived bot branches, one per upstream release; auto-PR into `main` |
 | `feat/*`, `fix/*` | Feature branches, PR into `main` |
 
-The nightly merge bot (`.github/workflows/claugram-upstream-merge.yml`) fetches
-upstream, merges into a `merge/` branch, builds, and opens a PR. Conflicts surface
-within 24 hours instead of accumulating.
+**`main` is based on upstream release tags, never on the tip of `dev`.** `dev` is
+upstream's integration branch and is regularly broken: on 2026-07-31 it failed to
+link on Windows because the freshly merged WebAuthn module vendored libcbor,
+whose `cbor_encode_double` collides with the TinyCBOR copy inside Qt's
+`QCborStreamWriter` (`LNK2005`). That work landed after v7.0.6 and had not been
+through a release. Building a fork on top of that means inheriting upstream's
+work-in-progress breakage and spending our time debugging their unreleased code.
+
+This is also the model that demonstrably works: 64Gram names its releases after
+the upstream release they track ("v1.2.6 (TDesktop v7.0.6)") and ships within
+days of each one.
+
+`upstream-mirror` still follows `dev` — it costs nothing and gives early warning
+about changes that will hit the next release, especially ones that would conflict
+with our hooks.
+
+The merge bot (`.github/workflows/claugram-upstream-merge.yml`) checks for a new
+upstream **release tag**, merges it into a `merge/upstream-vX.Y.Z` branch, builds,
+and opens a PR. Conflicts surface within a day instead of accumulating.
 
 ## Versioning
 

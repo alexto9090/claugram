@@ -1,5 +1,10 @@
 name: ClauGram upstream merge
 
+# Tracks upstream RELEASE TAGS, not the tip of dev. See docs/ARCHITECTURE.md:
+# dev is upstream's integration branch and is regularly broken (e.g. the
+# post-7.0.6 WebAuthn merge that fails to link on Windows). Basing the fork on
+# releases is also how 64Gram sustains same-week tracking.
+
 on:
   schedule:
     - cron: '30 3 * * *'
@@ -33,26 +38,37 @@ jobs:
         run: |
           git push origin refs/remotes/upstream/dev:refs/heads/upstream-mirror --force
 
-      - name: Check for new upstream commits
+      - name: Find latest upstream release tag
         id: check
         run: |
-          BEHIND=$(git rev-list --count main..upstream/dev)
-          echo "behind=$BEHIND" >> "$GITHUB_OUTPUT"
-          echo "Upstream is $BEHIND commits ahead of main."
+          # Upstream tags releases as plain vX.Y.Z. Exclude anything else
+          # (beta/alpha markers) and pick the highest by version sort.
+          LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+          CURRENT=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD || echo "none")
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+          if [ "$LATEST" = "$CURRENT" ] || git merge-base --is-ancestor "$LATEST" HEAD; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "Already on $CURRENT; latest upstream release is $LATEST."
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            echo "Upstream released $LATEST; current base is $CURRENT."
+          fi
 
       - name: Attempt merge
         id: merge
-        if: steps.check.outputs.behind != '0'
+        if: steps.check.outputs.needed == 'true'
         run: |
-          BRANCH="merge/upstream-$(date -u +%Y%m%d)"
-          UPSTREAM_DESC=$(git describe --tags upstream/dev)
+          LATEST="${{ steps.check.outputs.latest }}"
+          BRANCH="merge/upstream-$LATEST"
           git switch -c "$BRANCH"
-          if git merge upstream/dev -m "upstream: merge tdesktop $UPSTREAM_DESC"; then
+          if git merge "$LATEST" -m "upstream: merge tdesktop $LATEST"; then
             echo "clean=true" >> "$GITHUB_OUTPUT"
           else
             git diff --name-only --diff-filter=U > /tmp/conflicts.txt
             git merge --abort
-            git reset --hard upstream/dev
+            git reset --hard "$LATEST"
             echo "clean=false" >> "$GITHUB_OUTPUT"
             echo "conflicts<<EOF" >> "$GITHUB_OUTPUT"
             cat /tmp/conflicts.txt >> "$GITHUB_OUTPUT"
@@ -60,19 +76,19 @@ jobs:
           fi
           git push --force origin "$BRANCH"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
-          echo "upstream_desc=$UPSTREAM_DESC" >> "$GITHUB_OUTPUT"
 
       - name: Open PR
-        if: steps.check.outputs.behind != '0'
+        if: steps.check.outputs.needed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          LATEST="${{ steps.check.outputs.latest }}"
           if [ "${{ steps.merge.outputs.clean }}" = "true" ]; then
-            TITLE="upstream: merge tdesktop ${{ steps.merge.outputs.upstream_desc }}"
-            BODY="Clean automatic merge of upstream/dev into main. Review CI, then merge."
+            TITLE="upstream: merge tdesktop $LATEST"
+            BODY="Clean automatic merge of upstream release $LATEST into main. Review CI, then merge."
           else
-            TITLE="upstream: merge tdesktop ${{ steps.merge.outputs.upstream_desc }} (CONFLICTS)"
-            BODY=$'Automatic merge FAILED. Conflicting files:\n\n```\n${{ steps.merge.outputs.conflicts }}\n```\n\nThe branch points at upstream/dev. Merge main into it locally, resolve (check docs/PATCHES.md hooks), and force-push this branch.'
+            TITLE="upstream: merge tdesktop $LATEST (CONFLICTS)"
+            BODY=$'Automatic merge FAILED. Conflicting files:\n\n```\n${{ steps.merge.outputs.conflicts }}\n```\n\nThe branch points at '"$LATEST"$'. Merge main into it locally, resolve (check docs/PATCHES.md hooks), and force-push this branch.'
           fi
           gh pr create \
             --base main \
