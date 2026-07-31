@@ -79,6 +79,15 @@ tdesktop\Telegram\build\prepare\win.bat skip-release qt6
   Windows 7 build, which ClauGram does not ship.)
 - `skip-release` builds dependencies in Debug only — much faster, and enough for
   development. Re-run without it when you need to produce Release artifacts.
+- **`silent` is mandatory for any non-interactive run** (CI, background shells,
+  agents). When a stage's cache key is stale, `prepare.py` prints
+  `(r)ebuild, rebuild (a)ll, (s)kip, (p)rint, (q)uit?:` and waits on
+  `msvcrt.getch()`. That reads the console directly, so it ignores redirected
+  stdin and blocks **forever** with no output and no error — the build simply
+  stops mid-run, looking like a very slow stage. `silent` sets `rebuildStale`
+  and auto-answers "rebuild". Upstream's own CI always passes it
+  (`.github/workflows/win.yml`). When automating, also add a stall detector on
+  the log's modification time; a hung `getch()` produces no failure to detect.
 
 Then configure and build:
 
