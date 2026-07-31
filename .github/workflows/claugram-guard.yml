@@ -1,0 +1,61 @@
+name: ClauGram guard
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  secrets-and-patches:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fail on leaked API credentials
+        run: |
+          # Real credentials must never land in the tree. The only allowed
+          # api_id is upstream's public test id (17349) and its hash, which
+          # already live in docs/api_credentials.md upstream.
+          LEAKS=$(git diff origin/${{ github.base_ref }}...HEAD -U0 \
+            | grep -E '^\+' \
+            | grep -inE 'api_(id|hash)[^a-z_]*[:=][^0-9a-f]*[0-9a-f]{6,}' \
+            | grep -v '17349' \
+            | grep -vi '344583e45741c457fe1862106095a5eb' || true)
+          if [ -n "$LEAKS" ]; then
+            echo "::error::Possible API credential in diff:"
+            echo "$LEAKS"
+            exit 1
+          fi
+
+      - name: Enforce PATCHES.md on upstream-file edits
+        run: |
+          # Any change outside the ClauGram-owned paths must be accompanied by
+          # a docs/PATCHES.md update in the same PR.
+          CHANGED=$(git diff --name-only origin/${{ github.base_ref }}...HEAD)
+          OUTSIDE=$(echo "$CHANGED" | grep -vE \
+            '^(Telegram/SourceFiles/claugram/|Telegram/Resources/art/claugram/|docs/(PATCHES|ARCHITECTURE|BUILDING-CLAUGRAM|RELEASE-CHECKLIST)\.md|SECURITY\.md|CONTRIBUTING\.md|README\.md|\.github/)' || true)
+          if [ -n "$OUTSIDE" ] && ! echo "$CHANGED" | grep -q '^docs/PATCHES\.md$'; then
+            echo "::error::This PR touches upstream files but does not update docs/PATCHES.md:"
+            echo "$OUTSIDE"
+            exit 1
+          fi
+
+      - name: Require ClauGram markers in hooked C++ files
+        run: |
+          CHANGED_CPP=$(git diff --name-only origin/${{ github.base_ref }}...HEAD \
+            -- 'Telegram/SourceFiles/**/*.cpp' 'Telegram/SourceFiles/**/*.h' \
+            | grep -v '^Telegram/SourceFiles/claugram/' || true)
+          MISSING=""
+          for f in $CHANGED_CPP; do
+            if [ -f "$f" ] && ! grep -q '>>> ClauGram' "$f"; then
+              MISSING="$MISSING $f"
+            fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error::Upstream C++ files changed without ClauGram markers:$MISSING"
+            exit 1
+          fi
