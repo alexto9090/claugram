@@ -1,0 +1,25 @@
+// DRAFT — ClauGram identity palette (task M10). Not yet registered in the
+// build; values below are a starting point and will be tuned against WCAG AA
+// contrast in both light and dark variants before the palette ships.
+//
+// Strategy: upstream's colors.palette aliases most tokens back to a small set
+// of roots. Overriding only these roots recolors the whole app without
+// touching upstream .style files or lib_ui.
+//
+// ClauGram accent: warm terracotta, replacing stock Telegram blue.
+
+// Light
+windowBgActive: #d97757;        // primary accent (selection, active states)
+activeButtonBg: windowBgActive;
+lightButtonFg: #b85c3e;
+lightButtonBgOver: #f9ede7;
+windowActiveTextFg: #b85c3e;
+historyLinkFg: #b85c3e;
+dialogsBgActive: #d97757;
+dialogsNameFgActive: #ffffff;
+activeLineFg: #d97757;
+introBgActive: #d97757;
+
+// To be derived for the dark variant during M10:
+// windowBgActive(dark), dialogsBgActive(dark), historyLinkFg(dark) — lighter
+// accent (#e8926f range) to keep 4.5:1 contrast on dark surfaces.

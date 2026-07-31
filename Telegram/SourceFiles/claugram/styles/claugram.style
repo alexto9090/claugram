@@ -1,0 +1,9 @@
+// DRAFT — ClauGram widget styles (tasks M10/M16). Not yet registered in the
+// build. New ClauGram widgets define their styles here, inheriting upstream
+// structs (Struct(upstreamInstance) { overrides }) instead of editing
+// upstream .style files.
+
+using "ui/basic.style";
+using "ui/widgets/widgets.style";
+
+// Command palette (M16) and onboarding (M10) styles land here.
