@@ -1,49 +1,53 @@
-# [Telegram Desktop][telegram_desktop] – Official Messenger
+# ClauGram — an unofficial Telegram client
 
-This is the complete source code and the build instructions for the official [Telegram][telegram] messenger desktop client, based on the [Telegram API][telegram_api] and the [MTProto][telegram_proto] secure protocol.
+**ClauGram is an unofficial desktop app that uses the [Telegram API][telegram_api].
+It is not affiliated with or endorsed by Telegram.**
 
-[![Version](https://badge.fury.io/gh/telegramdesktop%2Ftdesktop.svg)](https://github.com/telegramdesktop/tdesktop/releases)
-[![Build Status](https://github.com/telegramdesktop/tdesktop/workflows/Windows./badge.svg)](https://github.com/telegramdesktop/tdesktop/actions)
-[![Build Status](https://github.com/telegramdesktop/tdesktop/workflows/MacOS./badge.svg)](https://github.com/telegramdesktop/tdesktop/actions)
-[![Build Status](https://github.com/telegramdesktop/tdesktop/workflows/Linux./badge.svg)](https://github.com/telegramdesktop/tdesktop/actions)
-[![Built with Depot](https://img.shields.io/badge/Built%20with-Depot.dev-46A75A)](https://depot.dev)
+This is a modified version of [Telegram Desktop][upstream] (GPLv3 §5(a) notice:
+modified by the ClauGram project, 2026). The complete corresponding source for
+every ClauGram binary is this repository; every upstream file we modify is listed
+in [docs/PATCHES.md](docs/PATCHES.md), and the upstream base version is stated in
+every release.
 
-[![Preview of Telegram Desktop][preview_image]][preview_image_url]
+The source code is published under **GPLv3 with the OpenSSL exception**, available
+[here][license].
 
-The source code is published under GPLv3 with OpenSSL exception, the license is available [here][license].
+## What ClauGram is
+
+A fork of Telegram Desktop focused on:
+
+- **Trust** — signed and notarized builds on Windows, macOS and Linux, with SLSA
+  build provenance and SBOMs on every release ([SECURITY.md](SECURITY.md)).
+- **UX** — a distinctive visual identity, three-state theming (System/Light/Dark),
+  a command palette (Ctrl+K), compact density, and productivity features.
+- **ToS compliance** — no ghost mode, no anti-delete, no ad removal. Ever.
+  ([CONTRIBUTING.md](CONTRIBUTING.md))
+- **Staying current** — a nightly bot merges upstream so ClauGram tracks new
+  Telegram Desktop releases closely.
+
+Status: **pre-release scaffold** — the ClauGram module and pipeline are being built.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design.
 
 ## Supported systems
 
-The latest version is available for
+- Windows 10 (1809+) and Windows 11, 64-bit
+- macOS 13 and above (universal)
+- Linux 64-bit (glibc 2.28+; AppImage / Flatpak planned)
 
-* [Windows 7 and above (64 bit)](https://telegram.org/dl/desktop/win64) ([portable](https://telegram.org/dl/desktop/win64_portable))
-* [Windows 7 and above (32 bit)](https://telegram.org/dl/desktop/win) ([portable](https://telegram.org/dl/desktop/win_portable))
-* [macOS 10.13 and above](https://telegram.org/dl/desktop/mac)
-* [Linux static build for 64 bit](https://telegram.org/dl/desktop/linux)
-* [Snap](https://snapcraft.io/telegram-desktop)
-* [Flatpak](https://flathub.org/apps/details/org.telegram.desktop)
+The legacy Windows 7 / 32-bit configuration of upstream is not supported.
 
-## Old system versions
+## Building
 
-Version **4.9.9** was the last that supports older systems
+See [docs/BUILDING-CLAUGRAM.md](docs/BUILDING-CLAUGRAM.md) (deltas), on top of
+upstream's instructions: [Windows][win] · [macOS][mac] · [Linux][linux].
 
-* [macOS 10.12](https://updates.tdesktop.com/tmac/tsetup.4.9.9.dmg)
-* [Linux with glibc < 2.28 static build](https://updates.tdesktop.com/tlinux/tsetup.4.9.9.tar.xz)
-
-Version **2.4.4** was the last that supports older systems
-
-* [OS X 10.10 and 10.11](https://updates.tdesktop.com/tosx/tsetup-osx.2.4.4.dmg)
-* [Linux static build for 32 bit](https://updates.tdesktop.com/tlinux32/tsetup32.2.4.4.tar.xz)
-
-Version **1.8.15** was the last that supports older systems
-
-* [Windows XP and Vista](https://updates.tdesktop.com/tsetup/tsetup.1.8.15.exe) ([portable](https://updates.tdesktop.com/tsetup/tportable.1.8.15.zip))
-* [OS X 10.8 and 10.9](https://updates.tdesktop.com/tmac/tsetup.1.8.15.dmg)
-* [OS X 10.6 and 10.7](https://updates.tdesktop.com/tmac32/tsetup32.1.8.15.dmg)
+You need your own Telegram API credentials from
+[my.telegram.org](https://my.telegram.org) — see
+[docs/api_credentials.md](docs/api_credentials.md). Never commit them.
 
 ## Third-party
 
-* Qt 6 ([LGPL](http://doc.qt.io/qt-6/lgpl.html)) and Qt 5.15 ([LGPL](http://doc.qt.io/qt-5/lgpl.html)) slightly patched
+* Qt 6 ([LGPL](http://doc.qt.io/qt-6/lgpl.html)) slightly patched
 * OpenSSL 3.2.1 ([Apache License 2.0](https://openssl-library.org/source/license/apache-license-2.0.txt))
 * WebRTC ([New BSD License](https://github.com/desktop-app/tg_owt/blob/master/LICENSE))
 * zlib ([zlib License](http://www.zlib.net/zlib_license.html))
@@ -67,33 +71,10 @@ Version **1.8.15** was the last that supports older systems
 * Hunspell ([LGPL](https://github.com/hunspell/hunspell/blob/master/COPYING.LESSER))
 * Ada ([Apache License 2.0](https://github.com/ada-url/ada/blob/main/LICENSE-APACHE))
 
-## Build instructions
-
-* [Windows (32-bit and 64-bit)][win]
-* [macOS][mac]
-* [GNU/Linux using Docker][linux]
-
 [//]: # (LINKS)
-[telegram]: https://telegram.org
-[telegram_desktop]: https://desktop.telegram.org
+[upstream]: https://github.com/telegramdesktop/tdesktop
 [telegram_api]: https://core.telegram.org
-[telegram_proto]: https://core.telegram.org/mtproto
 [license]: LICENSE
 [win]: docs/building-win.md
 [mac]: docs/building-mac.md
 [linux]: docs/building-linux.md
-[preview_image]: https://github.com/telegramdesktop/tdesktop/blob/dev/docs/assets/preview.png "Preview of Telegram Desktop"
-[preview_image_url]: https://raw.githubusercontent.com/telegramdesktop/tdesktop/dev/docs/assets/preview.png
-
-## Thanks to
-
-<a href="https://depot.dev">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://depot.dev/assets/brand/1693758816/depot-logo-horizontal-on-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="https://depot.dev/assets/brand/1693758816/depot-logo-horizontal-on-light.svg">
-    <img alt="Depot" src="https://depot.dev/assets/brand/1693758816/depot-logo-horizontal-on-light.svg" width="150">
-  </picture>
-</a>
-
-CI infrastructure sponsored by [Depot](https://depot.dev) — fast GitHub Actions runners.
-

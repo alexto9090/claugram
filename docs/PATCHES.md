@@ -1,0 +1,59 @@
+# ClauGram Patch Registry
+
+This file is the **authoritative registry of every upstream file ClauGram modifies**.
+It exists because patch invasiveness predicts fork death: the smaller and better-documented
+the diff against `telegramdesktop/tdesktop`, the cheaper every upstream merge.
+
+## Rules
+
+1. All ClauGram logic lives in new files under `Telegram/SourceFiles/claugram/`.
+   Upstream files receive only minimal hook diffs that call out into that module.
+2. Every edit to an upstream file MUST be wrapped in markers:
+
+   ```cpp
+   // >>> ClauGram
+   ...changed lines...
+   // <<< ClauGram
+   ```
+
+3. Every touched upstream file MUST be listed in the table below, in the same
+   commit that touches it (`hook(...)` commits — see CONTRIBUTING.md).
+4. Budget: **< 30 upstream files, < 500 changed lines total.** If a hook
+   conflicts in 3 or more consecutive upstream merges, redesign it or drop the
+   feature that needs it.
+5. `lib_ui`, `lib_base` and all other submodules are consumed at upstream's
+   pins and are **never forked or repointed**.
+
+## Modified upstream files
+
+| File | Reason | Approx. size | Revert |
+|---|---|---|---|
+| `README.md` | Rewritten: unofficial-client disclosure, GPLv3 §5(a) modification notice, ClauGram docs links; upstream third-party notices preserved | full rewrite | `git checkout upstream/dev -- README.md` |
+
+## Added top-level files (no upstream conflict surface, tracked for awareness)
+
+| File | Purpose |
+|---|---|
+| `CONTRIBUTING.md` | ClauGram contribution policy (shadows upstream's `.github/CONTRIBUTING.md`) |
+| `SECURITY.md` | Vulnerability reporting (EU CRA) |
+| `docs/PATCHES.md` | This registry |
+| `docs/ARCHITECTURE.md` | Fork architecture |
+| `docs/BUILDING-CLAUGRAM.md` | Build deltas vs upstream docs |
+| `docs/RELEASE-CHECKLIST.md` | Manual release pass |
+| `.github/workflows/claugram-upstream-merge.yml` | Nightly upstream merge bot |
+| `.github/workflows/claugram-guard.yml` | api_id leak guard + patch-registry enforcement |
+| `.github/PULL_REQUEST_TEMPLATE.md` | ClauGram PR checklist |
+| `Telegram/SourceFiles/claugram/**` | The entire ClauGram module |
+
+## Planned hooks (MVP, not yet applied)
+
+| Upstream file | Purpose | Budget |
+|---|---|---|
+| `Telegram/SourceFiles/core/launcher.cpp` | Init ClauGram settings store at startup | ~10 lines |
+| `Telegram/SourceFiles/settings/settings_main.cpp` | "ClauGram" settings section entry | ~8 lines |
+| `Telegram/SourceFiles/history/view/...` (timestamp formatter) | Seconds in message timestamps (flag) | ~10 lines |
+| `Telegram/SourceFiles/history/view/history_view_context_menu.cpp` | Forward without quote | ~12 lines |
+| `Telegram/SourceFiles/info/profile/...` | Chat/User ID display | ~15 lines |
+| `Telegram/SourceFiles/dialogs/dialogs_row.cpp` | Compact chat list (flag) | ~25 lines |
+| `Telegram/SourceFiles/window/main_window.cpp` | Ctrl+K palette + three-state theme | ~20 lines |
+| `Telegram/CMakeLists.txt` | Register claugram/ sources and styles | ~40 lines |
