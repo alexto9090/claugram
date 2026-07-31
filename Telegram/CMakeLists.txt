@@ -524,6 +524,13 @@ PRIVATE
     chat_helpers/tabbed_selector.h
     chat_helpers/ttl_media_layer_widget.cpp
     chat_helpers/ttl_media_layer_widget.h
+
+# >>> ClauGram
+    claugram/core/claugram_options.cpp
+    claugram/core/claugram_options.h
+    claugram/core/claugram_version.h
+# <<< ClauGram
+
     core/application.cpp
     core/application.h
     core/proxy_rotation_manager.cpp

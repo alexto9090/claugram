@@ -28,7 +28,8 @@ the diff against `telegramdesktop/tdesktop`, the cheaper every upstream merge.
 
 | File | Reason | Approx. size | Revert |
 |---|---|---|---|
-| `README.md` | Rewritten: unofficial-client disclosure, GPLv3 §5(a) modification notice, ClauGram docs links; upstream third-party notices preserved | full rewrite | `git checkout upstream/dev -- README.md` |
+| `README.md` | Rewritten: unofficial-client disclosure, GPLv3 §5(a) modification notice, ClauGram docs links; upstream third-party notices preserved | full rewrite | `git checkout <upstream-tag> -- README.md` |
+| `Telegram/CMakeLists.txt` | Register `claugram/` sources in the target manifest | 6 lines, one marked block between `chat_helpers/` and `core/` | Delete the marked block |
 
 ## Added top-level files (no upstream conflict surface, tracked for awareness)
 
@@ -49,11 +50,18 @@ the diff against `telegramdesktop/tdesktop`, the cheaper every upstream merge.
 
 | Upstream file | Purpose | Budget |
 |---|---|---|
-| `Telegram/SourceFiles/core/launcher.cpp` | Init ClauGram settings store at startup | ~10 lines |
 | `Telegram/SourceFiles/settings/settings_main.cpp` | "ClauGram" settings section entry | ~8 lines |
 | `Telegram/SourceFiles/history/view/...` (timestamp formatter) | Seconds in message timestamps (flag) | ~10 lines |
 | `Telegram/SourceFiles/history/view/history_view_context_menu.cpp` | Forward without quote | ~12 lines |
 | `Telegram/SourceFiles/info/profile/...` | Chat/User ID display | ~15 lines |
 | `Telegram/SourceFiles/dialogs/dialogs_row.cpp` | Compact chat list (flag) | ~25 lines |
 | `Telegram/SourceFiles/window/main_window.cpp` | Ctrl+K palette + three-state theme | ~20 lines |
-| `Telegram/CMakeLists.txt` | Register claugram/ sources and styles | ~40 lines |
+
+**Hook no longer needed:** `core/launcher.cpp` was budgeted for initializing a
+ClauGram settings store. ClauGram instead registers its feature flags through
+upstream's own `base::options` facility, which `launcher.cpp` already initializes
+(`base::options::init(cWorkingDir() + "tdata/experimental_options.json")`). One
+fewer upstream file to touch, and flag persistence, defaults, per-platform scope
+and `rpl` change notifications come for free. Flags use `claugram-` prefixed ids;
+upstream's Experimental settings page lists options from an explicit hardcoded
+list, so ours do not leak into it.
