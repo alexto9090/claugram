@@ -49,9 +49,11 @@ jobs:
           CHANGED_CPP=$(git diff --name-only origin/${{ github.base_ref }}...HEAD \
             -- 'Telegram/SourceFiles/**/*.cpp' 'Telegram/SourceFiles/**/*.h' \
             | grep -v '^Telegram/SourceFiles/claugram/' || true)
+          # Block markers for inserted code, trailing "// ClauGram" for
+          # single-line replacements. See docs/PATCHES.md.
           MISSING=""
           for f in $CHANGED_CPP; do
-            if [ -f "$f" ] && ! grep -q '>>> ClauGram' "$f"; then
+            if [ -f "$f" ] && ! grep -qE '>>> ClauGram|// ClauGram$' "$f"; then
               MISSING="$MISSING $f"
             fi
           done

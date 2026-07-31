@@ -8,12 +8,20 @@ the diff against `telegramdesktop/tdesktop`, the cheaper every upstream merge.
 
 1. All ClauGram logic lives in new files under `Telegram/SourceFiles/claugram/`.
    Upstream files receive only minimal hook diffs that call out into that module.
-2. Every edit to an upstream file MUST be wrapped in markers:
+2. Every edit to an upstream file MUST carry a ClauGram marker. Use a block for
+   inserted or multi-line changes:
 
    ```cpp
    // >>> ClauGram
    ...changed lines...
    // <<< ClauGram
+   ```
+
+   For a single replaced line, use a trailing marker instead — wrapping one line
+   in two marker lines triples the diff and enlarges the conflict surface:
+
+   ```cpp
+   const auto time = ClauGram::FormatMessageTime(edited.time()); // ClauGram
    ```
 
 3. Every touched upstream file MUST be listed in the table below, in the same
@@ -31,6 +39,7 @@ the diff against `telegramdesktop/tdesktop`, the cheaper every upstream merge.
 | `README.md` | Rewritten: unofficial-client disclosure, GPLv3 §5(a) modification notice, ClauGram docs links; upstream third-party notices preserved | full rewrite | `git checkout <upstream-tag> -- README.md` |
 | `Telegram/CMakeLists.txt` | Register `claugram/` sources in the target manifest | one marked block between `chat_helpers/` and `core/` | Delete the marked block |
 | `Telegram/SourceFiles/settings/sections/settings_main.cpp` | Add the "ClauGram" entry to the settings menu | 2 marked blocks: one `#include`, one `builder.addSectionButton(...)` after the Advanced entry | Delete both marked blocks |
+| `Telegram/SourceFiles/history/view/history_view_bottom_info.cpp` | Route the message bubble time through `ClauGram::FormatMessageTime` (seconds flag) | 1 marked include block + 2 single-line replacements in `FormatEditedDate` and `layoutDateText` | Restore both lines to `QLocale().toString(..., QLocale::ShortFormat)`, delete the include block |
 
 ## Added top-level files (no upstream conflict surface, tracked for awareness)
 

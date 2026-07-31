@@ -23,7 +23,9 @@ base::options::toggle CompactChatList({
 base::options::toggle MessageSeconds({
 	.id = kOptionMessageSeconds,
 	.name = "Message timestamps with seconds",
-	.description = "Show seconds in the time next to each message.",
+	.description = "Show seconds in the time next to each message."
+		" Already displayed messages keep their current format until restart.",
+	.restartRequired = true,
 });
 
 } // namespace
