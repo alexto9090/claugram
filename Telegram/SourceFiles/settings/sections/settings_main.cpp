@@ -9,6 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "settings/settings_common_session.h"
 
+// >>> ClauGram
+#include "claugram/settings/settings_claugram.h"
+// <<< ClauGram
+
 #include "api/api_cloud_password.h"
 #include "api/api_credits.h"
 #include "api/api_global_privacy.h"
@@ -433,6 +437,15 @@ void BuildSectionButtons(SectionBuilder &builder) {
 		.icon = { &st::menuIconManage },
 		.keywords = { u"performance"_q, u"proxy"_q, u"experimental"_q },
 	});
+
+// >>> ClauGram
+	builder.addSectionButton({
+		.title = rpl::single(u"ClauGram"_q),
+		.targetSection = ClauGram::SettingsId(),
+		.icon = { &st::menuIconPalette },
+		.keywords = { u"claugram"_q, u"fork"_q, u"compact"_q },
+	});
+// <<< ClauGram
 
 	builder.addSectionButton({
 		.title = tr::lng_settings_section_devices(),

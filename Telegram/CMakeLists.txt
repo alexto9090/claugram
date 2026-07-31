@@ -529,6 +529,8 @@ PRIVATE
     claugram/core/claugram_options.cpp
     claugram/core/claugram_options.h
     claugram/core/claugram_version.h
+    claugram/settings/settings_claugram.cpp
+    claugram/settings/settings_claugram.h
 # <<< ClauGram
 
     core/application.cpp

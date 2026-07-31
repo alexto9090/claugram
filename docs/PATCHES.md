@@ -29,7 +29,8 @@ the diff against `telegramdesktop/tdesktop`, the cheaper every upstream merge.
 | File | Reason | Approx. size | Revert |
 |---|---|---|---|
 | `README.md` | Rewritten: unofficial-client disclosure, GPLv3 §5(a) modification notice, ClauGram docs links; upstream third-party notices preserved | full rewrite | `git checkout <upstream-tag> -- README.md` |
-| `Telegram/CMakeLists.txt` | Register `claugram/` sources in the target manifest | 6 lines, one marked block between `chat_helpers/` and `core/` | Delete the marked block |
+| `Telegram/CMakeLists.txt` | Register `claugram/` sources in the target manifest | one marked block between `chat_helpers/` and `core/` | Delete the marked block |
+| `Telegram/SourceFiles/settings/sections/settings_main.cpp` | Add the "ClauGram" entry to the settings menu | 2 marked blocks: one `#include`, one `builder.addSectionButton(...)` after the Advanced entry | Delete both marked blocks |
 
 ## Added top-level files (no upstream conflict surface, tracked for awareness)
 
@@ -50,7 +51,6 @@ the diff against `telegramdesktop/tdesktop`, the cheaper every upstream merge.
 
 | Upstream file | Purpose | Budget |
 |---|---|---|
-| `Telegram/SourceFiles/settings/settings_main.cpp` | "ClauGram" settings section entry | ~8 lines |
 | `Telegram/SourceFiles/history/view/...` (timestamp formatter) | Seconds in message timestamps (flag) | ~10 lines |
 | `Telegram/SourceFiles/history/view/history_view_context_menu.cpp` | Forward without quote | ~12 lines |
 | `Telegram/SourceFiles/info/profile/...` | Chat/User ID display | ~15 lines |
