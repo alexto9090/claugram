@@ -94,6 +94,54 @@ sets — running it outside a Native Tools environment fails immediately.
 Note: if the checkout was made with `--filter=blob:none` (partial clone) rather
 than `--recursive`, run `git submodule update --init --recursive` before building.
 
+## Known upstream breakages
+
+### NASM 3.02 crashes on `-gcv8` (breaks the libvpx stage) — found 2026-07-31
+
+`prepare.py` stage 21/32 (`Libraries/libvpx`) fails with:
+
+```
+error MSB8066: Custom build for '...vp9_dct_sse2.asm;...' exited with code -1073741819
+make[1]: *** [vpx.sln.mk:21: Debug_x64] Error 1
+```
+
+`-1073741819` is `0xC0000005` — an access violation. The crashing tool is
+**nasm**, which msys2 now ships at version **3.02** (built 2026-07-04).
+
+The failure is deterministic and depends on one flag. libvpx assembles the same
+sources twice:
+
+- Release: `nasm -Xvc -f win64 …` → succeeds
+- Debug: `nasm -Xvc -gcv8 -f win64 …` → crashes
+
+`-gcv8` emits CodeView debug info, so only the Debug configuration dies — which
+is why the log shows "Build succeeded" from the Release half right before make
+reports the error. Reproduce it directly:
+
+```bat
+cd Libraries\win64\libvpx
+nasm -Xvc -gcv8 -f win64 -I"." "vp8\common\x86\dequantize_mmx.asm" -o test.obj
+```
+
+NASM **2.16.03** handles the same command fine, so this is a 3.x regression.
+msys2 offers no older nasm package (every repo is at 3.02-1), so pin the
+assembler by hand:
+
+1. Download the official [NASM 2.16.03 win64 build](https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/win64/nasm-2.16.03-win64.zip).
+2. Back up `ThirdParty\msys64\mingw64\bin\nasm.exe` and replace it with the
+   2.16.03 binary.
+3. Re-run `win.bat skip-release qt6` — completed stages are cached and skipped,
+   so it resumes at libvpx.
+
+Do this **before** the first `prepare` run to avoid the failure entirely.
+Note that nasm is also used by FFmpeg and other stages, so pinning the
+assembler — rather than patching libvpx's generated `.vcxproj` — is the fix that
+protects the whole dependency tree.
+
+**TODO (CI, task M5):** the Windows workflow must pin nasm the same way; a fresh
+runner would otherwise install msys2's 3.02 and hit this. Remove this workaround
+once msys2 ships a fixed nasm 3.x.
+
 ## CMake presets
 
 A `CMakePresets.json` is planned but intentionally not committed yet: upstream's
