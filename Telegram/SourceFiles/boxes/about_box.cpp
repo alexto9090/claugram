@@ -69,7 +69,7 @@ rpl::producer<TextWithEntities> Text3() {
 } // namespace
 
 void AboutBox(not_null<Ui::GenericBox*> box) {
-	box->setTitle(u"ClauGram"_q); // ClauGram
+	box->setTitle(u"ClauGram Desktop"_q); // ClauGram
 
 	auto layout = box->verticalLayout();
 
