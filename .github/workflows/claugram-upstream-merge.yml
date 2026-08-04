@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout main
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: main
           fetch-depth: 0
@@ -63,18 +63,33 @@ jobs:
           LATEST="${{ steps.check.outputs.latest }}"
           BRANCH="merge/upstream-$LATEST"
           git switch -c "$BRANCH"
-          if git merge "$LATEST" -m "upstream: merge tdesktop $LATEST"; then
-            echo "clean=true" >> "$GITHUB_OUTPUT"
-          else
-            git diff --name-only --diff-filter=U > /tmp/conflicts.txt
+          if ! git merge "$LATEST" -m "upstream: merge tdesktop $LATEST"; then
+            # Do NOT push anything on conflict. An earlier version reset the
+            # branch to the upstream tag, which produced a branch containing
+            # none of ClauGram's work - misleading, and it looked like the
+            # merge had succeeded. Report and fail instead: a red run is the
+            # honest signal that a human has to resolve this locally.
+            {
+              echo "### Upstream merge needs manual resolution"
+              echo
+              echo "\`$LATEST\` does not merge cleanly into \`main\`. Conflicts:"
+              echo
+              echo '```'
+              git diff --name-only --diff-filter=U
+              echo '```'
+              echo
+              echo "Resolve locally, checking the hooks in \`docs/PATCHES.md\`:"
+              echo
+              echo '```'
+              echo "git fetch upstream --tags"
+              echo "git switch main"
+              echo "git merge $LATEST"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
             git merge --abort
-            git reset --hard "$LATEST"
-            echo "clean=false" >> "$GITHUB_OUTPUT"
-            echo "conflicts<<EOF" >> "$GITHUB_OUTPUT"
-            cat /tmp/conflicts.txt >> "$GITHUB_OUTPUT"
-            echo "EOF" >> "$GITHUB_OUTPUT"
+            exit 1
           fi
-          git push --force origin "$BRANCH"
+          git push origin "$BRANCH"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
 
       - name: Open PR
@@ -83,15 +98,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           LATEST="${{ steps.check.outputs.latest }}"
-          if [ "${{ steps.merge.outputs.clean }}" = "true" ]; then
-            TITLE="upstream: merge tdesktop $LATEST"
-            BODY="Clean automatic merge of upstream release $LATEST into main. Review CI, then merge."
-          else
-            TITLE="upstream: merge tdesktop $LATEST (CONFLICTS)"
-            BODY=$'Automatic merge FAILED. Conflicting files:\n\n```\n${{ steps.merge.outputs.conflicts }}\n```\n\nThe branch points at '"$LATEST"$'. Merge main into it locally, resolve (check docs/PATCHES.md hooks), and force-push this branch.'
+          BRANCH="${{ steps.merge.outputs.branch }}"
+          # Check for an existing PR explicitly rather than swallowing every
+          # error from `gh pr create`: that hid a real permission failure and
+          # still reported the run as successful.
+          EXISTING=$(gh pr list --head "$BRANCH" --state open --json number --jq 'length')
+          if [ "$EXISTING" != "0" ]; then
+            echo "A pull request for $BRANCH is already open."
+            exit 0
           fi
           gh pr create \
             --base main \
-            --head "${{ steps.merge.outputs.branch }}" \
-            --title "$TITLE" \
-            --body "$BODY" || echo "PR already exists for this branch"
+            --head "$BRANCH" \
+            --title "upstream: merge tdesktop $LATEST" \
+            --body "Clean automatic merge of upstream release $LATEST into main. Review CI, then merge."
