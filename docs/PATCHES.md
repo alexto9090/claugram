@@ -45,6 +45,7 @@ the diff against `telegramdesktop/tdesktop`, the cheaper every upstream merge.
 | `Telegram/SourceFiles/boxes/about_box.cpp` | Box title + replace the "Official free messaging app" claim a fork must not make | 1 line + 1 marked block in `Text1()` | Restore the `tr::lng_about_text1(...)` call and the title literal |
 | `Telegram/SourceFiles/intro/intro_start.cpp` | Welcome screen title | 1 line | Restore `u"Telegram Desktop"_q` |
 | `Telegram/Resources/langs/lang.strings` | `lng_intro_about`: drop the "official Telegram Desktop" claim | 1 line | Restore the upstream string |
+| `Telegram/Resources/winrc/Telegram.rc` | Executable metadata: publisher, product name, copyright | 4 `VALUE` lines | Restore the upstream values |
 
 **Note on `lang.strings`:** this is the one file ClauGram edits that upstream
 churns heavily, so it is the most likely source of merge conflicts. Keep edits
