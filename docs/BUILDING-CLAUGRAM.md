@@ -101,7 +101,7 @@ call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build
 Then, from `BuildPath`:
 
 ```bat
-git clone --recursive https://github.com/<you>/claugram.git tdesktop
+git clone --recursive https://github.com/alexto9090/claugram.git tdesktop
 tdesktop\Telegram\build\prepare\win.bat skip-release silent qt6
 ```
 

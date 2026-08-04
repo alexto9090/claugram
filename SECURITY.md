@@ -30,7 +30,7 @@ Every release artifact ships with:
 
 - a code signature (Windows: Azure Artifact Signing; macOS: notarized Developer ID),
 - SLSA build provenance — verify with
-  `gh attestation verify <file> --repo <org>/claugram`,
+  `gh attestation verify <file> --repo alexto9090/claugram`,
 - a CycloneDX SBOM.
 
 If any of these are missing or fail to verify, the binary is not ours.

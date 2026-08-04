@@ -51,11 +51,15 @@ rpl::producer<TextWithEntities> Text2() {
 		lt_gpl_link,
 		rpl::single(tr::link(
 			"GNU GPL",
-			"https://github.com/telegramdesktop/tdesktop/blob/master/LICENSE")),
+			// >>> ClauGram
+			"https://github.com/alexto9090/claugram/blob/main/LICENSE")),
 		lt_github_link,
 		rpl::single(tr::link(
 			"GitHub",
-			"https://github.com/telegramdesktop/tdesktop")),
+			// GPLv3 section 6: this must point at the corresponding source
+			// for THIS binary, not at upstream's repository.
+			"https://github.com/alexto9090/claugram")),
+			// <<< ClauGram
 		tr::marked);
 }
 

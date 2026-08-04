@@ -29,7 +29,7 @@ suite, so this manual pass is the regression net for core functionality.
 - [ ] Windows: installer + portable ZIP signed (Azure Artifact Signing); SmartScreen clean on a fresh VM
 - [ ] macOS: universal .dmg signed, notarized, stapled; `spctl -a -t open --context context:primary-signature` passes
 - [ ] Linux: AppImage runs on clean Ubuntu LTS; checksums GPG-signed
-- [ ] `gh attestation verify <artifact> --repo <org>/claugram` passes for every artifact
+- [ ] `gh attestation verify <artifact> --repo alexto9090/claugram` passes for every artifact
 - [ ] CycloneDX SBOM attached per artifact
 
 ## Publish

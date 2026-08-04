@@ -5,9 +5,9 @@ It is not affiliated with or endorsed by Telegram.**
 
 This is a modified version of [Telegram Desktop][upstream] (GPLv3 §5(a) notice:
 modified by the ClauGram project, 2026). The complete corresponding source for
-every ClauGram binary is this repository; every upstream file we modify is listed
-in [docs/PATCHES.md](docs/PATCHES.md), and the upstream base version is stated in
-every release.
+every ClauGram binary is [this repository][claugram]; every upstream file we
+modify is listed in [docs/PATCHES.md](docs/PATCHES.md), and the upstream base
+version is stated in every release.
 
 The source code is published under **GPLv3 with the OpenSSL exception**, available
 [here][license].
@@ -72,6 +72,7 @@ You need your own Telegram API credentials from
 * Ada ([Apache License 2.0](https://github.com/ada-url/ada/blob/main/LICENSE-APACHE))
 
 [//]: # (LINKS)
+[claugram]: https://github.com/alexto9090/claugram
 [upstream]: https://github.com/telegramdesktop/tdesktop
 [telegram_api]: https://core.telegram.org
 [license]: LICENSE
