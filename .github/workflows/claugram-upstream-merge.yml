@@ -1,13 +1,20 @@
 name: ClauGram upstream merge
 
-# Tracks upstream RELEASE TAGS, not the tip of dev. See docs/ARCHITECTURE.md:
-# dev is upstream's integration branch and is regularly broken (e.g. the
-# post-7.0.6 WebAuthn merge that fails to link on Windows). Basing the fork on
-# releases is also how 64Gram sustains same-week tracking.
+# Tracks upstream RELEASE TAGS, not the tip of dev: dev is upstream's
+# integration branch and is regularly broken (e.g. the post-7.0.6 WebAuthn
+# merge that fails to link on Windows).
+#
+# This bot NOTIFIES, it does not update. Merging an upstream release is always
+# a deliberate decision - ClauGram is under no obligation to match upstream's
+# latest version. Ignoring a run is a valid outcome. See the "Upstream tracking
+# is opt-in" section in docs/ARCHITECTURE.md.
+#
+# Weekly on Mondays: often enough to know where we stand, rare enough that
+# skipping one costs nothing.
 
 on:
   schedule:
-    - cron: '30 3 * * *'
+    - cron: '30 3 * * 1'
   workflow_dispatch:
 
 permissions:

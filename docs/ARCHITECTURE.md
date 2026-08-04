@@ -68,8 +68,33 @@ about changes that will hit the next release, especially ones that would conflic
 with our hooks.
 
 The merge bot (`.github/workflows/claugram-upstream-merge.yml`) checks for a new
-upstream **release tag**, merges it into a `merge/upstream-vX.Y.Z` branch, builds,
-and opens a PR. Conflicts surface within a day instead of accumulating.
+upstream **release tag**, merges it into a `merge/upstream-vX.Y.Z` branch, and
+opens a PR. On conflict it pushes nothing and fails with the conflicting files
+listed in the job summary.
+
+## Upstream tracking is opt-in, not an obligation
+
+**ClauGram does not have to match upstream's latest release.** The bot is a
+*notifier*, not an auto-updater: it tells us a new version exists and whether it
+merges cleanly. Merging is always a deliberate decision, made when the
+maintainer wants it — not on a schedule.
+
+This is a deliberate product choice. Every fork lags upstream to some degree;
+pretending otherwise turns a hobby project into an obligation and is a faster
+route to abandonment than being a few versions behind. The architecture already
+keeps merges cheap (see the patch-size rule above), so postponing a merge costs
+little: the same small conflicts wait for us later.
+
+The one distinction worth keeping is **why** a release exists:
+
+- **Ordinary releases** (features, fixes, refactors) — merge whenever convenient.
+  Being several versions behind is fine.
+- **Security releases** — merge promptly. ClauGram is a messaging client; running
+  months-old code means shipping publicly documented vulnerabilities to users.
+  This is also what `SECURITY.md` commits us to.
+
+The bot therefore runs **weekly, not nightly**: often enough to know where we
+stand, rare enough that ignoring a run carries no guilt and produces no noise.
 
 ## Versioning
 
