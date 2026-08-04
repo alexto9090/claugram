@@ -63,7 +63,7 @@ BEGIN
             VALUE "CompanyName", "Alexto Devs"
             VALUE "FileDescription", "ClauGram Desktop"
             VALUE "FileVersion", "7.0.6.0"
-            VALUE "LegalCopyright", "Copyright (C) 2014-2026 Telegram FZ-LLC, (C) 2026 Alexto Devs"
+            VALUE "LegalCopyright", "Copyright (C) 2014-2026"
             VALUE "ProductName", "ClauGram Desktop"
             VALUE "ProductVersion", "7.0.6.0"
         END
