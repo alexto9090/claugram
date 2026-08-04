@@ -33,12 +33,35 @@ Read upstream's docs first: [Windows](building-win.md) · [macOS](building-mac.m
    Moving ClauGram to v145 (dropping the v143 requirement entirely) is a
    deliberate future change tracked with the Windows 7 legacy removal — not
    something to do accidentally by opening the wrong command prompt.
-3. **API credentials**: pass your own via
-   `configure.bat x64 -D TDESKTOP_API_ID=... -D TDESKTOP_API_HASH=...`.
-   Without them the build uses upstream's public **test** credentials, which are
-   heavily rate-limited — fine for development, never for distribution.
-   **Never commit credentials.** CI injects them from encrypted secrets;
-   `.github/workflows/claugram-guard.yml` fails any PR that leaks them.
+3. **API credentials — they never live in the repository.** They are CMake
+   arguments (`-D TDESKTOP_API_ID=... -D TDESKTOP_API_HASH=...`) resolved at
+   configure time. `scripts/build-win.bat` looks for them in this order:
+
+   1. Upstream's public **test** pair — the default. Heavily rate-limited by
+      Telegram: fine for development, never for anything you distribute.
+   2. **`claugram-credentials.bat` placed next to the repository** — one
+      directory above it, alongside `Libraries/`:
+
+      ```
+      <BuildPath>/claugram-credentials.bat   <- your values
+      <BuildPath>/tdesktop/                  <- the repository
+      <BuildPath>/Libraries/
+      ```
+
+      That path is outside the git working tree, so the file cannot be
+      committed by accident. Copy
+      `scripts/claugram-credentials.example.bat` there and fill it in.
+   3. `CLAUGRAM_API_ID` / `CLAUGRAM_API_HASH` already set in the environment,
+      which is what CI uses (from encrypted secrets).
+
+   The build prints which source it used. Get your own pair at
+   [my.telegram.org](https://my.telegram.org) → *API development tools*; one
+   pair per phone number. Telegram answers `API_ID_PUBLISHED_FLOOD` to every
+   user of a client whose credentials leaked publicly — that is why
+   `.github/workflows/claugram-guard.yml` fails any PR containing them.
+
+   Changing credentials requires re-running configure (they are baked into the
+   binary); `scripts/build-win.bat` always does.
 4. **Directory layout**: same as upstream — the repo must sit next to the
    `Libraries/` tree produced by `Telegram/build/prepare/`:
 
@@ -59,8 +82,17 @@ Read upstream's docs first: [Windows](building-win.md) · [macOS](building-mac.m
 `<repo>/../..` and creates `BuildPath\Libraries\win64` and `BuildPath\ThirdParty`
 itself. Expect ~50 GB and several hours for a cold dependency build.
 
-Open a plain terminal and initialize the **VS 2022** x64 environment (not VS 2026 —
-see delta 2 above):
+Two helper scripts wrap everything below — they set up the VS 2022 environment,
+pin the CMake generator, resolve credentials and pass the required arguments:
+
+```bat
+scripts\prepare-win.bat        REM dependencies, once, hours, ~26 GB
+scripts\build-win.bat          REM configure + build (Debug by default)
+```
+
+The rest of this section explains what they do, for when you need to deviate.
+
+Initialize the **VS 2022** x64 environment (not VS 2026 — see delta 2 above):
 
 ```bat
 call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=14.44
@@ -70,7 +102,7 @@ Then, from `BuildPath`:
 
 ```bat
 git clone --recursive https://github.com/<you>/claugram.git tdesktop
-tdesktop\Telegram\build\prepare\win.bat skip-release qt6
+tdesktop\Telegram\build\prepare\win.bat skip-release silent qt6
 ```
 
 - **`qt6` is required.** Without it `Telegram/build/qt_version.py` selects
