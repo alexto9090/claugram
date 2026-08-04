@@ -72,3 +72,13 @@ settings.local.json
 
 # Generated changelog page (built by CI, deployed to GitHub Pages)
 /docs/changelog/
+
+# >>> ClauGram
+# API credentials. The real file belongs NEXT TO the repository, not inside
+# it, so git normally cannot see it at all. These rules are the fallback for
+# the day someone copies it into the tree — a committed secret stays in the
+# history forever, so this must never depend on remembering.
+# The .example. template has a different name and stays tracked on purpose.
+claugram-credentials.bat
+claugram-credentials.sh
+# <<< ClauGram
