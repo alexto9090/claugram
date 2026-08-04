@@ -39,8 +39,8 @@ rpl::producer<TextWithEntities> Text1() {
 	// Replaces upstream's "Official free messaging app ..." line, which a fork
 	// must not claim. Kept as a literal rather than a lang.strings key so the
 	// fork does not hook a file upstream changes constantly.
-	return rpl::single(TextWithEntities{ u"ClauGram is your preferred "
-		"customer with many innovative functions and features.\n\n"
+	return rpl::single(TextWithEntities{ u"Your preferred way to use "
+		"Telegram, with many innovative functions and features.\n\n"
 		"An unofficial app using the Telegram API. Not affiliated with or "
 		"endorsed by Telegram."_q });
 // <<< ClauGram
