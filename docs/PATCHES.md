@@ -40,6 +40,16 @@ the diff against `telegramdesktop/tdesktop`, the cheaper every upstream merge.
 | `Telegram/CMakeLists.txt` | Register `claugram/` sources in the target manifest | one marked block between `chat_helpers/` and `core/` | Delete the marked block |
 | `Telegram/SourceFiles/settings/sections/settings_main.cpp` | Add the "ClauGram" entry to the settings menu | 2 marked blocks: one `#include`, one `builder.addSectionButton(...)` after the Advanced entry | Delete both marked blocks |
 | `Telegram/SourceFiles/history/view/history_view_bottom_info.cpp` | Route the message bubble time through `ClauGram::FormatMessageTime` (seconds flag) | 1 marked include block + 2 single-line replacements in `FormatEditedDate` and `layoutDateText` | Restore both lines to `QLocale().toString(..., QLocale::ShortFormat)`, delete the include block |
+| `Telegram/SourceFiles/core/version.h` | `AppName` -> "ClauGram" (display name: tray, notifications, media controls) | 1 line | Restore `"Telegram Desktop"_cs` |
+| `Telegram/SourceFiles/window/main_window.cpp` | Window title when no chat is open | 1 line | Restore `u"Telegram"_q` |
+| `Telegram/SourceFiles/boxes/about_box.cpp` | Box title + replace the "Official free messaging app" claim a fork must not make | 1 line + 1 marked block in `Text1()` | Restore the `tr::lng_about_text1(...)` call and the title literal |
+| `Telegram/SourceFiles/intro/intro_start.cpp` | Welcome screen title | 1 line | Restore `u"Telegram Desktop"_q` |
+| `Telegram/Resources/langs/lang.strings` | `lng_intro_about`: drop the "official Telegram Desktop" claim | 1 line | Restore the upstream string |
+
+**Note on `lang.strings`:** this is the one file ClauGram edits that upstream
+churns heavily, so it is the most likely source of merge conflicts. Keep edits
+here to strings that are factually wrong for a fork (anything claiming to be
+official). All ClauGram-authored copy stays as literals in `claugram/` instead.
 
 ## Added top-level files (no upstream conflict surface, tracked for awareness)
 

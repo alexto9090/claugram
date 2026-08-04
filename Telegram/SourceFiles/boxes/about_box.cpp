@@ -35,10 +35,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace {
 
 rpl::producer<TextWithEntities> Text1() {
-	return tr::lng_about_text1(
-		lt_api_link,
-		tr::lng_about_text1_api(tr::url(u"https://core.telegram.org/api"_q)),
-		tr::marked);
+// >>> ClauGram
+	// Replaces upstream's "Official free messaging app ..." line, which a fork
+	// must not claim. Kept as a literal rather than a lang.strings key so the
+	// fork does not hook a file upstream changes constantly.
+	return rpl::single(TextWithEntities{ u"ClauGram is your preferred "
+		"customer with many innovative functions and features.\n\n"
+		"An unofficial app using the Telegram API. Not affiliated with or "
+		"endorsed by Telegram."_q });
+// <<< ClauGram
 }
 
 rpl::producer<TextWithEntities> Text2() {
@@ -64,7 +69,7 @@ rpl::producer<TextWithEntities> Text3() {
 } // namespace
 
 void AboutBox(not_null<Ui::GenericBox*> box) {
-	box->setTitle(u"Telegram Desktop"_q);
+	box->setTitle(u"ClauGram"_q); // ClauGram
 
 	auto layout = box->verticalLayout();
 
