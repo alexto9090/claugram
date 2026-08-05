@@ -36,8 +36,14 @@ Upstream tdesktop core (untouched) + 36 submodules (never forked)
 - **Toolchain**: track upstream's pins exactly (Qt 6.11.x, C++20, VS 2026 /
   Xcode / Rocky 8 Docker). The legacy Qt 5.15 / Windows 7 32-bit configuration is
   dropped in ClauGram.
-- **Updater**: upstream's auto-updater (Telegram's servers) is disabled. MVP checks
-  GitHub Releases; v1 adds stable/beta/nightly channels.
+- **Updater**: already disabled, and not by us. Upstream's CMake sets
+  `disable_autoupdate` whenever `DESKTOP_APP_SPECIAL_TARGET` is empty, which is
+  the case for every build from source — only official Telegram builds ship the
+  updater. Verified: `DESKTOP_APP_DISABLE_AUTOUPDATE:BOOL=ON` in the cache, and
+  the whole download/verify/install path in `core/update_checker.cpp` is
+  compiled out. `scripts/build-win.bat` passes the flag explicitly anyway, so a
+  change in upstream's default cannot silently switch it back on.
+  See "Shipping updates" below for what replaces it.
 - **API credentials**: never committed. Injected at configure time
   (`-D TDESKTOP_API_ID/-D TDESKTOP_API_HASH`) from CI secrets; local builds use
   upstream's rate-limited test credentials by default.
@@ -71,6 +77,35 @@ The merge bot (`.github/workflows/claugram-upstream-merge.yml`) checks for a new
 upstream **release tag**, merges it into a `merge/upstream-vX.Y.Z` branch, and
 opens a PR. On conflict it pushes nothing and fails with the conflicting files
 listed in the job summary.
+
+## Shipping updates — PENDING
+
+Releases for Windows, macOS and Linux are published on this repository's GitHub
+Releases page. What is *not* built yet is the client side: how a running
+ClauGram learns a newer release exists.
+
+Reusing upstream's updater is not a matter of repointing a URL. It downloads a
+`.tupdate` package and **verifies an RSA signature** against a public key baked
+into the binary (`UpdatesPublicKey` in `Telegram/SourceFiles/config.h`, which is
+Telegram's). GitHub Releases can host any file, so hosting is not the obstacle —
+producing and signing packages in that exact format is.
+
+Two levels, to be done in order:
+
+**Level 1 — "a new version is available" (MVP task M17, ~2 days).** The app
+queries the GitHub Releases API, compares against its own version and, if a
+newer one exists, shows a notice with a download link. The user installs
+manually. No cryptography, no packaging tooling, identical on all three
+platforms. This is the next step.
+
+**Level 2 — real auto-update (v1 task V8).** Requires our own RSA keypair, our
+public key in place of Telegram's, and CI tooling that packages and signs every
+release in the `.tupdate` format.
+
+Level 2 is deliberately deferred, and not only for effort: it means operating a
+distribution channel that installs code silently. If the signing key leaks,
+an attacker can replace the application on every user's machine. That is worth
+taking on once releases are routine and there are users to serve — not before.
 
 ## Upstream tracking is opt-in, not an obligation
 

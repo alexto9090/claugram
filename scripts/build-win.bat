@@ -63,7 +63,14 @@ if %errorlevel% neq 0 exit /b 1
 REM Call by explicit path: some environments set
 REM NoDefaultCurrentDirectoryInExePath=1, which stops cmd from resolving a bare
 REM "configure.bat" from the working directory ("not recognized").
-call ".\configure.bat" x64 qt6 -D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH%
+REM DESKTOP_APP_DISABLE_AUTOUPDATE is already ON by default for builds from
+REM source (upstream only enables the updater for its own special targets), but
+REM it is passed explicitly so a change in that default cannot silently ship an
+REM updater that verifies packages against Telegram's signing key.
+call ".\configure.bat" x64 qt6 ^
+  -D TDESKTOP_API_ID=%API_ID% ^
+  -D TDESKTOP_API_HASH=%API_HASH% ^
+  -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON
 if %errorlevel% neq 0 (
   echo [ClauGram] CONFIGURE FAILED
   exit /b 1
