@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/themes/window_theme.h"
 
+// >>> ClauGram
+#include "claugram/core/claugram_brand.h"
+// <<< ClauGram
+
 #include "window/themes/window_theme_preview.h"
 #include "window/themes/window_themes_chat.h"
 #include "window/themes/window_themes_embedded.h"
@@ -53,7 +57,7 @@ namespace {
 
 constexpr auto kThemeFileSizeLimit = 5 * 1024 * 1024;
 constexpr auto kBackgroundSizeLimit = 25 * 1024 * 1024;
-constexpr auto kNightThemeFile = ":/gui/claugram-night.tdesktop-theme"_cs; // ClauGram
+constexpr auto kNightThemeFile = ":/gui/night.tdesktop-theme"_cs;
 constexpr auto kDarkValueThreshold = 0.5;
 
 struct Applying {
@@ -1148,8 +1152,11 @@ bool ChatBackground::isNonDefaultThemeOrBackground() {
 	return nightMode()
 		? (_themeObject.pathAbsolute != NightThemePath()
 			|| !Data::IsThemeWallPaper(_paper))
-		: (!_themeObject.pathAbsolute.isEmpty()
+		// >>> ClauGram
+		: ((_themeObject.pathAbsolute != DayThemePath()
+				&& !_themeObject.pathAbsolute.isEmpty())
 			|| !Data::IsDefaultWallPaper(_paper));
+		// <<< ClauGram
 }
 
 bool ChatBackground::isNonDefaultBackground() {
@@ -1242,7 +1249,9 @@ void ChatBackground::reapplyWithNightMode(
 	if (!alreadyOnDisk) {
 		path = themePath
 			? *themePath
-			: (newNightMode ? NightThemePath() : QString());
+			// >>> ClauGram
+			: (newNightMode ? NightThemePath() : DayThemePath());
+			// <<< ClauGram
 		ApplyDefaultWithPath(path);
 	}
 
@@ -1414,7 +1423,18 @@ void Revert() {
 }
 
 QString NightThemePath() {
-	return kNightThemeFile.utf16();
+// >>> ClauGram
+	// Both paths route through the brand module so the brand-colors option
+	// really does return the stock Telegram look, in either mode.
+	return ClauGram::NightThemePath();
+}
+
+QString DayThemePath() {
+	// Upstream has no day equivalent: it represents "default light" as an
+	// empty path, i.e. the compiled palette. That is why light mode could
+	// never carry an identity - a palette file was never read.
+	return ClauGram::DayThemePath();
+// <<< ClauGram
 }
 
 bool IsNonDefaultBackground() {
@@ -1474,7 +1494,7 @@ void ToggleNightModeWithConfirmation(
 
 void ResetToSomeDefault() {
 	Background()->reapplyWithNightMode(
-		IsNightMode() ? NightThemePath() : QString(),
+		IsNightMode() ? NightThemePath() : DayThemePath(), // ClauGram
 		IsNightMode());
 }
 

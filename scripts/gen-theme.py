@@ -1,25 +1,33 @@
-"""Generate ClauGram's embedded dark theme from upstream's night theme.
+"""Generate ClauGram's embedded themes from upstream's theme files.
 
-Reads Telegram/Resources/night.tdesktop-theme (467 explicit tokens; a theme
-file must stay complete because unset tokens fall back to the compiled LIGHT
-palette) and writes Telegram/Resources/claugram-night.tdesktop-theme with the
-ClauGram identity: charcoal surfaces with a violet tint and the emerald brand
-accent, per the Charm-Crush-style guide in Desktop/ClauGram/colors_ui-ux.
+Two profiles, one engine:
+
+  night <- night.tdesktop-theme        (467 tokens)
+  day   <- day-custom-base.tdesktop-theme (543 tokens)
+
+A theme file must stay COMPLETE: tokens it does not define fall back to the
+compiled *light* palette. That is why each profile derives from upstream's
+fullest file of that kind rather than being written from scratch, and why
+day-custom-base is the day base instead of day-blue (369 tokens, and it
+defines no sideBar* at all - which is exactly why the folders strip stayed
+dark blue in light mode).
 
 Transformation, in priority order per token:
-  1. EXPLICIT       - hand-picked values for the tokens that define the look.
+  1. EXPLICIT       - hand-picked values that define the ClauGram look.
   2. KEEP_PREFIXES  - semantic families left untouched (premium gradients,
-                      reds, peer colors ride through the hue filters anyway).
+                      gift colors; reds and peer colors ride through the hue
+                      filters anyway).
   3. Ink rule       - near-white *Active* tokens become dark ink: the accent
-                      is light, so text on it must be dark (the guide's OKAY
-                      banner is black-on-emerald).
-  4. Accent rule    - saturated bright blues (hue 185-235) -> emerald family.
-  5. Surface rule   - dark desaturated blues (hue 185-235) -> violet charcoal.
+                      is a light emerald, so text on it must be dark (the
+                      guide's OKAY banner is black-on-emerald, and white on
+                      #12C78F is 2.2:1, which fails AA).
+  4. Accent rule    - saturated blues (hue 185-235) -> emerald family.
+  5. Surface rule   - desaturated blues -> violet-charcoal family.
   6. Anything else passes through unchanged.
 
 Deterministic output: fixed zip timestamps, so reruns produce identical bytes
 and the theme cache (keyed on crc32 of the file) only invalidates on a real
-change. Run from the repository root:  python scripts/gen-theme.py
+change. Run from anywhere:  python scripts/gen-theme.py [night|day]
 """
 import colorsys
 import io
@@ -29,16 +37,17 @@ import sys
 import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(REPO, "Telegram", "Resources", "night.tdesktop-theme")
-DST = os.path.join(REPO, "Telegram", "Resources", "claugram-night.tdesktop-theme")
+RESOURCES = os.path.join(REPO, "Telegram", "Resources")
 
 ACCENT_HUE = 161 / 360.0          # 12c78f
 SURFACE_HUE = 248 / 360.0         # 1a1a22 family
 BLUE_HUE = (185 / 360.0, 238 / 360.0)
 
-INK = "0e1613"
+INK = "0e1613"                    # text that sits on the emerald accent
 
-EXPLICIT = {
+KEEP_PREFIXES = ("premium", "gift", "boxTextFgGood", "boxTextFgError")
+
+NIGHT_EXPLICIT = {
     # Core surfaces and text (Crush charcoal + light gray).
     "windowBg": "1a1a22",
     "windowBgOver": "232230",
@@ -49,8 +58,7 @@ EXPLICIT = {
     "windowSubTextFgOver": "7f7e8b",
     "windowBoldFg": "ededf2",
     "windowBoldFgOver": "f2f1f6",
-    # Brand accent surfaces. Text on them is dark ink: the emerald is light,
-    # and the guide itself puts black text on its green banner.
+    # Brand accent surfaces.
     "windowBgActive": "12c78f",
     "windowFgActive": INK,
     "windowActiveTextFg": "2be3ad",
@@ -81,7 +89,7 @@ EXPLICIT = {
     "dialogsUnreadFgActive": "2be3ad",
     "dialogsUnreadBgMuted": "3a3946",
     "dialogsUnreadBgMutedActive": "1d2d26",
-    # Message bubbles: incoming on elevated charcoal, outgoing emerald-tinted.
+    # Message bubbles.
     "msgInBg": "232230",
     "msgInBgSelected": "2e2c40",
     "msgOutBg": "16352b",
@@ -99,7 +107,109 @@ EXPLICIT = {
     "historySendIconFgOver": "2be3ad",
 }
 
-KEEP_PREFIXES = ("premium", "gift", "boxTextFgGood", "boxTextFgError")
+DAY_EXPLICIT = {
+    # Core surfaces: near-white carrying a whisper of the violet tint, and
+    # the dark theme's charcoal reused as the text colour for symmetry.
+    "windowBg": "fbfbfd",
+    "windowBgOver": "f1f0f6",
+    "windowBgRipple": "e6e4ef",
+    "windowFg": "1a1a22",
+    "windowFgOver": "1a1a22",
+    "windowSubTextFg": "706f7b",
+    "windowSubTextFgOver": "5f5e6a",
+    "windowBoldFg": "12121a",
+    "windowBoldFgOver": "12121a",
+    # Brand accent. windowActiveTextFg is NOT the brand emerald: #12C78F on a
+    # light background is 2.2:1 and fails AA, so links use a darker emerald
+    # (~5.2:1). Text on emerald fills stays dark ink, as in the dark theme.
+    "windowBgActive": "12c78f",
+    "windowFgActive": INK,
+    "windowActiveTextFg": "0a7d58",
+    "activeButtonBg": "12c78f",
+    "activeButtonBgOver": "0fb582",
+    "activeButtonBgRipple": "0da173",
+    "activeButtonFg": INK,
+    "activeButtonFgOver": INK,
+    "activeButtonSecondaryFg": "0a3a2a",
+    "activeButtonSecondaryFgOver": "0a3a2a",
+    "activeLineFg": "12c78f",
+    "lightButtonBg": "fbfbfd",
+    "lightButtonBgOver": "e8f7f1",
+    "lightButtonBgRipple": "d3efe3",
+    "lightButtonFg": "0a7d58",
+    "lightButtonFgOver": "0a7d58",
+    "filterInputBorderFg": "12c78f",
+    # Chat list.
+    "dialogsBg": "fbfbfd",
+    "dialogsBgOver": "f1f0f6",
+    "dialogsRippleBg": "e6e4ef",
+    "dialogsBgActive": "12c78f",
+    "dialogsNameFgActive": INK,
+    "dialogsChatIconFgActive": INK,
+    "dialogsTextFgActive": "13372a",
+    "dialogsDateFgActive": "155741",
+    "dialogsUnreadBg": "12c78f",
+    "dialogsUnreadFg": INK,
+    "dialogsUnreadBgActive": "0e1613",
+    "dialogsUnreadFgActive": "2be3ad",
+    "dialogsUnreadBgMuted": "b9b8c4",
+    "dialogsUnreadBgMutedActive": "1d5f47",
+    # Message bubbles.
+    "msgInBg": "ffffff",
+    "msgInBgSelected": "d6f2e6",
+    "msgOutBg": "dff7ec",
+    "msgOutBgSelected": "c9efde",
+    "msgFileInBg": "12c78f",
+    "msgFileOutBg": "12c78f",
+    "historyOutIconFg": "0a7d58",
+    # Window chrome.
+    "titleBg": "f1f0f6",
+    "titleBgActive": "fbfbfd",
+    "titleFg": "706f7b",
+    "titleFgActive": "1a1a22",
+    # Intro / cover surfaces carry the secondary violet from the guide.
+    "introCoverTopBg": "6e5cfe",
+    "introCoverBottomBg": "4f3ed6",
+    # Composition area.
+    "historyComposeAreaBg": "ffffff",
+    "historySendIconFg": "12c78f",
+    "historySendIconFgOver": "0a7d58",
+    # Menus.
+    "menuIconFg": "706f7b",
+    "menuIconFgOver": "5f5e6a",
+    # Scrollbars: translucent charcoal instead of pure black, so they belong
+    # to the same family as the text. All eight are root tokens.
+    "scrollBarBg": "1a1a2247",
+    "scrollBarBgOver": "1a1a2270",
+    "scrollBg": "1a1a2214",
+    "scrollBgOver": "1a1a2226",
+    # The folders strip. These twelve are root tokens hardcoded to Telegram's
+    # dark blue in the LIGHT base palette, and no upstream day theme
+    # overrides them - which is why the strip stayed dark.
+    "sideBarBg": "efeef5",
+    "sideBarBgActive": "fbfbfd",
+    "sideBarBgRipple": "e0dfeb",
+    "sideBarTextFg": "706f7b",
+    "sideBarTextFgActive": "0a7d58",
+    "sideBarIconFg": "706f7b",
+    "sideBarIconFgActive": "12c78f",
+    "sideBarBadgeBg": "12c78f",
+    "sideBarBadgeBgMuted": "a9a8b5",
+    "sideBarBadgeFg": INK,
+}
+
+PROFILES = {
+    "night": {
+        "base": "night.tdesktop-theme",
+        "out": "claugram-night.tdesktop-theme",
+        "explicit": NIGHT_EXPLICIT,
+    },
+    "day": {
+        "base": "day-custom-base.tdesktop-theme",
+        "out": "claugram-day.tdesktop-theme",
+        "explicit": DAY_EXPLICIT,
+    },
+}
 
 LINE_RE = re.compile(
     r"^(?P<name>[a-zA-Z0-9_]+):\s*(?P<value>#[0-9a-fA-F]{6,8}|[a-zA-Z0-9_]+)"
@@ -124,7 +234,7 @@ def transform_hex(name, rgb_hex):
     return f"{round(r2 * 255):02x}{round(g2 * 255):02x}{round(b2 * 255):02x}"
 
 
-def transform_line(line):
+def transform_line(line, explicit):
     m = LINE_RE.match(line)
     if not m:
         return line
@@ -134,46 +244,66 @@ def transform_line(line):
     if any(name.startswith(p) for p in KEEP_PREFIXES):
         return line
     rgb, alpha = value[1:7].lower(), value[7:9].lower()
-    out = EXPLICIT.get(name) or transform_hex(name, rgb)
-    return f"{name}: #{out}{alpha};{rest}"
+    out = explicit.get(name)
+    if out is None:
+        out = transform_hex(name, rgb) + alpha
+    elif len(out) == 6:
+        # An explicit RRGGBB inherits the base token's alpha; an explicit
+        # RRGGBBAA (scrollbars, overlays) carries its own and is used as is.
+        out = out + alpha
+    return f"{name}: #{out};{rest}"
 
 
-def main():
-    with zipfile.ZipFile(SRC) as src:
+def build(profile_name):
+    profile = PROFILES[profile_name]
+    src_path = os.path.join(RESOURCES, profile["base"])
+    dst_path = os.path.join(RESOURCES, profile["out"])
+    explicit = profile["explicit"]
+
+    with zipfile.ZipFile(src_path) as src:
         colors = src.read("colors.tdesktop-theme").decode("utf-8")
-        background = src.read("background.png")
+        background_name = next(
+            n for n in src.namelist() if n != "colors.tdesktop-theme")
+        background = src.read(background_name)
 
     header = (
-        "// ClauGram night theme. GENERATED by scripts/gen-theme.py from\n"
-        "// upstream's night.tdesktop-theme - edit the generator, not this "
-        "file.\n")
-    out_lines = [transform_line(l) for l in colors.splitlines()]
+        f"// ClauGram {profile_name} theme. GENERATED by scripts/gen-theme.py\n"
+        f"// from upstream's {profile['base']} - edit the generator, not this"
+        " file.\n")
+    out_lines = [transform_line(l, explicit) for l in colors.splitlines()]
     out_colors = header + "\n".join(out_lines) + "\n"
 
-    used = [n for n in EXPLICIT if re.search(rf"^{n}:", colors, re.M)]
-    missing = sorted(set(EXPLICIT) - set(used))
-    if missing:
-        print("explicit tokens NOT present in the night base "
-              "(will fall back to compiled light defaults!):")
-        for n in missing:
-            print(f"  {n}")
+    missing = sorted(
+        n for n in explicit if not re.search(rf"^{n}:", colors, re.M))
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as dst:
         stamp = (1980, 1, 1, 0, 0, 0)
-        info = zipfile.ZipInfo("colors.tdesktop-theme", date_time=stamp)
-        dst.writestr(info, out_colors)
-        info = zipfile.ZipInfo("background.png", date_time=stamp)
-        dst.writestr(info, background)
-    with open(DST, "wb") as f:
+        dst.writestr(
+            zipfile.ZipInfo("colors.tdesktop-theme", date_time=stamp),
+            out_colors)
+        dst.writestr(
+            zipfile.ZipInfo(background_name, date_time=stamp), background)
+    with open(dst_path, "wb") as f:
         f.write(buffer.getvalue())
 
-    changed = sum(
-        1 for a, b in zip(colors.splitlines(), out_lines) if a != b)
-    print(f"{DST}")
-    print(f"{changed} of {len(out_lines)} lines changed, "
-          f"{len(used)} explicit, {len(missing)} explicit missing from base")
-    return 0
+    changed = sum(1 for a, b in zip(colors.splitlines(), out_lines) if a != b)
+    print(f"{profile['out']}: {changed} of {len(out_lines)} lines changed, "
+          f"{len(explicit) - len(missing)} explicit applied")
+    if missing:
+        print("  NOT PRESENT in the base (would fall back to compiled "
+              "light defaults):")
+        for n in missing:
+            print(f"    {n}")
+    return len(missing)
+
+
+def main():
+    names = sys.argv[1:] or list(PROFILES)
+    unknown = [n for n in names if n not in PROFILES]
+    if unknown:
+        raise SystemExit(f"unknown profile(s): {', '.join(unknown)}")
+    return 1 if sum(build(n) for n in names) else 0
 
 
 if __name__ == "__main__":

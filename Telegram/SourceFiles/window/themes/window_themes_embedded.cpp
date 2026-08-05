@@ -245,7 +245,7 @@ std::vector<EmbeddedScheme> EmbeddedThemes() {
 	const auto name = [](auto key) {
 		return rpl::deferred([=] { return key(); });
 	};
-	return {
+	auto result = std::vector<EmbeddedScheme>{
 		EmbeddedScheme{
 			EmbeddedType::Default,
 			qColor("9bd494"),
@@ -270,16 +270,14 @@ std::vector<EmbeddedScheme> EmbeddedThemes() {
 		},
 		EmbeddedScheme{
 			EmbeddedType::Night,
-// >>> ClauGram
-			qColor("46545e"),
-			qColor("12c78f"),
+			qColor("485761"),
+			qColor("5ca7d4"),
 			qColor("6b808d"),
 			qColor("6b808d"),
-			qColor("12c78f"),
+			qColor("5ca7d4"),
 			name(tr::lng_settings_theme_tinted),
-			":/gui/claugram-night.tdesktop-theme",
-			qColor("12c78f")
-// <<< ClauGram
+			":/gui/night.tdesktop-theme",
+			qColor("5288c1")
 		},
 		EmbeddedScheme{
 			EmbeddedType::NightGreen,
@@ -293,6 +291,10 @@ std::vector<EmbeddedScheme> EmbeddedThemes() {
 			qColor("3fc1b0")
 		},
 	};
+// >>> ClauGram
+	ClauGram::ApplyBrandSchemes(result);
+// <<< ClauGram
+	return result;
 }
 
 std::vector<QColor> DefaultAccentColors(EmbeddedType type) {

@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/application.h"
 
+// >>> ClauGram
+#include "claugram/core/claugram_brand.h"
+// <<< ClauGram
+
 #include "data/data_abstract_structure.h"
 #include "data/data_channel.h"
 #include "data/data_forum.h"
@@ -508,6 +512,9 @@ void Application::checkSystemDarkMode() {
 		Window::Theme::ToggleNightMode();
 		Window::Theme::KeepApplied();
 	}
+// >>> ClauGram
+	ClauGram::EnsureBrandDayTheme();
+// <<< ClauGram
 }
 
 void Application::startSystemDarkModeViewer() {

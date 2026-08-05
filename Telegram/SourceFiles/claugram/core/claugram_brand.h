@@ -18,9 +18,24 @@ struct EmbeddedScheme;
 
 namespace ClauGram {
 
+[[nodiscard]] bool BrandColorsEnabled();
 [[nodiscard]] QColor BrandAccent();
+
+[[nodiscard]] QString NightThemePath();
+[[nodiscard]] QString DayThemePath();
 
 [[nodiscard]] style::colorizer BrandColorizer(
 	const Window::Theme::EmbeddedScheme &scheme);
+
+// Repoints the built-in Day and Tinted cards at the ClauGram themes. Keeping
+// this here rather than inline in EmbeddedThemes() keeps the upstream hook to
+// a single line and the branding rules in one place.
+void ApplyBrandSchemes(std::vector<Window::Theme::EmbeddedScheme> &schemes);
+
+// Loads the ClauGram day theme when the app starts in light mode with no theme
+// of its own saved. Upstream has no equivalent: "light" means "reset to the
+// compiled palette", so without this a fresh profile on a light OS would never
+// load a theme file at all.
+void EnsureBrandDayTheme();
 
 } // namespace ClauGram
