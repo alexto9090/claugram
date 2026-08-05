@@ -47,6 +47,8 @@ the diff against `telegramdesktop/tdesktop`, the cheaper every upstream merge.
 | `Telegram/SourceFiles/window/window_main_menu.cpp` | Main menu footer label and its link, which pointed at desktop.telegram.org | 1 include + 1 marked block | Restore the literal and the telegram.org URL |
 | `Telegram/SourceFiles/window/notifications_manager_default.cpp` | Notification title used when name and photo are hidden | 1 include + 1 line | Restore `u"Telegram Desktop"_q` |
 | `Telegram/SourceFiles/settings/sections/settings_notifications.cpp` | Notification preview in settings | 1 line | Restore `u"Telegram Desktop"_q` |
+| `Telegram/SourceFiles/tray.cpp` | Tray menu "Open"/"Quit" entries — the cloud lang pack hardcodes "Telegram" into them | 2 single-line literals | Restore `tr::lng_open_from_tray` / `tr::lng_quit_from_tray` |
+| `Telegram/SourceFiles/platform/win/integration_win.cpp` | Windows jump-list "Quit" title | 1 line | Restore `tr::lng_quit_from_tray(tr::now)...` |
 
 **Note:** these three now read `AppName` from `core/version.h` instead of
 hardcoding a name, so future renames need only that one constant.
