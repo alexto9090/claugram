@@ -44,6 +44,12 @@ the diff against `telegramdesktop/tdesktop`, the cheaper every upstream merge.
 | `Telegram/SourceFiles/window/main_window.cpp` | Window title when no chat is open | 1 line | Restore `u"Telegram"_q` |
 | `Telegram/SourceFiles/boxes/about_box.cpp` | Box title + replace the "Official free messaging app" claim a fork must not make | 1 line + 1 marked block in `Text1()` | Restore the `tr::lng_about_text1(...)` call and the title literal |
 | `Telegram/SourceFiles/intro/intro_start.cpp` | Welcome screen title | 1 line | Restore `u"Telegram Desktop"_q` |
+| `Telegram/SourceFiles/window/window_main_menu.cpp` | Main menu footer label and its link, which pointed at desktop.telegram.org | 1 include + 1 marked block | Restore the literal and the telegram.org URL |
+| `Telegram/SourceFiles/window/notifications_manager_default.cpp` | Notification title used when name and photo are hidden | 1 include + 1 line | Restore `u"Telegram Desktop"_q` |
+| `Telegram/SourceFiles/settings/sections/settings_notifications.cpp` | Notification preview in settings | 1 line | Restore `u"Telegram Desktop"_q` |
+
+**Note:** these three now read `AppName` from `core/version.h` instead of
+hardcoding a name, so future renames need only that one constant.
 | `Telegram/Resources/langs/lang.strings` | `lng_intro_about`: drop the "official Telegram Desktop" claim | 1 line | Restore the upstream string |
 | `Telegram/Resources/winrc/Telegram.rc` | Executable metadata: publisher, product name, copyright | 4 `VALUE` lines | Restore the upstream values |
 | `.gitignore` | Fallback so a credentials file copied into the tree can never be committed | 1 marked block appended at the end | Delete the marked block |

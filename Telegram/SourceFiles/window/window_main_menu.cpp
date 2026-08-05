@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_instance.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/version.h" // ClauGram
 #include "data/data_changes.h"
 #include "data/data_document_media.h"
 #include "data/data_folder.h"
@@ -383,8 +384,12 @@ MainMenu::MainMenu(
 	parentResized();
 
 	_telegram->setMarkedText(tr::link(
-		u"Telegram Desktop"_q,
-		u"https://desktop.telegram.org"_q));
+		// >>> ClauGram
+		// Was "Telegram Desktop" linking to desktop.telegram.org: an
+		// unofficial client must not present Telegram's site as its own home.
+		AppName.utf16(),
+		u"https://github.com/alexto9090/claugram"_q));
+		// <<< ClauGram
 	_telegram->setLinksTrusted();
 	_version->setMarkedText(
 		tr::link(
