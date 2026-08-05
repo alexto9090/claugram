@@ -120,6 +120,11 @@ NIGHT_EXPLICIT = {
     "dialogsUnreadBgMuted": "3a3946",
     "dialogsUnreadBgMutedActive": "1d2d26",
     "dialogsOnlineBadgeFg": JULEP,
+    # Service pill text and inline bot-keyboard button labels. Both alias
+    # windowFgActive in the base, which we set to dark INK for text on the
+    # emerald accent - but these sit on the dark service pill, so they need
+    # to stay light. Breaking the alias here fixes both.
+    "msgServiceFg": "ffffff",
     # Message bubbles.
     "msgInBg": "2a2933",
     "msgInBgSelected": "3a3746",
@@ -237,6 +242,10 @@ DAY_EXPLICIT = {
     "dialogsUnreadFgActive": "2be3ad",
     "dialogsUnreadBgMuted": "b9b8c4",
     "dialogsUnreadBgMutedActive": "1d5f47",
+    # Service pill text and inline bot-keyboard labels sit on the dark
+    # service pill in both themes, so they stay light even in day. Same
+    # alias-breaking fix as night.
+    "msgServiceFg": "ffffff",
     # Message bubbles.
     "msgInBg": "ffffff",
     "msgInBgSelected": "d6f2e6",
@@ -405,22 +414,25 @@ def transform_line(line, explicit):
     if not m:
         return line
     name, value, rest = m.group("name"), m.group("value"), m.group("rest")
-    if not value.startswith("#"):
-        return line
-    rgb, alpha = value[1:7].lower(), value[7:9].lower()
+    is_hex = value.startswith("#")
+    alpha = value[7:9].lower() if is_hex else ""
+
     out = explicit.get(name)
-    if out is None:
-        # KEEP_PREFIXES only shields tokens the table does not claim - an
-        # explicit value always wins, which is how the Charmtone colours reach
-        # the premium gradients.
-        if any(name.startswith(p) for p in KEEP_PREFIXES):
-            return line
-        out = transform_hex(name, rgb) + alpha
-    elif len(out) == 6:
-        # An explicit RRGGBB inherits the base token's alpha; an explicit
-        # RRGGBBAA (scrollbars, overlays) carries its own and is used as is.
-        out = out + alpha
-    return f"{name}: #{out};{rest}"
+    if out is not None:
+        # An explicit override wins whether the base value is a hex or an
+        # alias to another token - that is how we break an alias like
+        # msgServiceFg: windowFgActive when the aliased token no longer suits.
+        if len(out) == 6:
+            out = out + alpha
+        return f"{name}: #{out};{rest}"
+
+    # No override: leave aliases untouched, and only recolour hex values.
+    if not is_hex:
+        return line
+    # KEEP_PREFIXES shields semantic families the table does not claim.
+    if any(name.startswith(p) for p in KEEP_PREFIXES):
+        return line
+    return f"{name}: #{transform_hex(name, value[1:7].lower())}{alpha};{rest}"
 
 
 def make_gradient(spec):
