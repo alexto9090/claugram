@@ -32,10 +32,12 @@ namespace ClauGram {
 // a single line and the branding rules in one place.
 void ApplyBrandSchemes(std::vector<Window::Theme::EmbeddedScheme> &schemes);
 
-// Loads the ClauGram day theme when the app starts in light mode with no theme
-// of its own saved. Upstream has no equivalent: "light" means "reset to the
-// compiled palette", so without this a fresh profile on a light OS would never
-// load a theme file at all.
-void EnsureBrandDayTheme();
+// Reconciles the applied theme with the brand-colours option at startup.
+// InitialLoadTheme restores whatever theme tdata cached, which wins over our
+// default path, so a profile that ever ran stock Telegram keeps its embedded
+// theme. This replaces an upstream embedded theme (or the empty compiled
+// default) with the matching ClauGram one when the option is on, and undoes it
+// when off - never touching a theme the user loaded from a file.
+void EnsureBrandThemes();
 
 } // namespace ClauGram

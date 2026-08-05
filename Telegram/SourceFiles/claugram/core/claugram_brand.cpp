@@ -83,13 +83,42 @@ void ApplyBrandSchemes(
 	}
 }
 
-void EnsureBrandDayTheme() {
-	if (!BrandColorsEnabled()
-		|| Window::Theme::IsNightMode()
-		|| !Window::Theme::Background()->themeObject().pathAbsolute.isEmpty()) {
-		return;
+void EnsureBrandThemes() {
+	// InitialLoadTheme restores whatever theme is cached in tdata, and that
+	// wins over the default path our hooks provide. A profile that ever ran
+	// stock Telegram (or an older build) therefore keeps its embedded theme
+	// and never sees the ClauGram one. Reconcile the applied theme with the
+	// brand option here, once, at startup.
+	const auto current =
+		Window::Theme::Background()->themeObject().pathAbsolute;
+	const auto night = Window::Theme::IsNightMode();
+	const auto isOurs = current.startsWith(u":/gui/claugram-"_q);
+
+	if (BrandColorsEnabled()) {
+		const auto ours = night
+			? Window::Theme::NightThemePath()
+			: Window::Theme::DayThemePath();
+		if (current == ours) {
+			return;
+		}
+		// Only replace an upstream embedded theme (or the empty compiled
+		// default). A theme the user loaded from a file is left untouched.
+		const auto replaceable = current.isEmpty()
+			|| (current.startsWith(u":/gui/"_q) && !isOurs);
+		if (!replaceable) {
+			return;
+		}
+		Window::Theme::ApplyDefaultWithPath(ours);
+	} else {
+		// Brand colours off: undo any ClauGram theme applied earlier so the
+		// option genuinely restores the stock Telegram look.
+		if (!isOurs) {
+			return;
+		}
+		Window::Theme::ApplyDefaultWithPath(night
+			? Window::Theme::NightThemePath()
+			: QString());
 	}
-	Window::Theme::ApplyDefaultWithPath(DayThemePath());
 	Window::Theme::KeepApplied();
 }
 

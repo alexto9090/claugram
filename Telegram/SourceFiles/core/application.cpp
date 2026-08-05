@@ -513,7 +513,7 @@ void Application::checkSystemDarkMode() {
 		Window::Theme::KeepApplied();
 	}
 // >>> ClauGram
-	ClauGram::EnsureBrandDayTheme();
+	ClauGram::EnsureBrandThemes();
 // <<< ClauGram
 }
 
