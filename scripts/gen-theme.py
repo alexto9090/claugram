@@ -45,6 +45,15 @@ BLUE_HUE = (185 / 360.0, 238 / 360.0)
 
 INK = "0e1613"                    # text that sits on the emerald accent
 
+# The official Charmtone palette from the design guide. Pepper is the dark
+# theme's base and is deliberately unused here.
+JULEP = "00ffb2"                  # brightest mint - fills and dark-theme text
+BOK = "68ffd6"                    # lighter mint - hovers, online badge
+CHARPLE = "6b50ff"                # violet - secondary accent
+DOLLY = "ff60ff"                  # magenta - tertiary accent
+BLUSH = "ff84ff"                  # lighter magenta - hovers of Dolly
+SMOKE = "bfbcc8"                  # light gray - dividers, borders, strokes
+
 KEEP_PREFIXES = ("premium", "gift", "boxTextFgGood", "boxTextFgError")
 
 NIGHT_EXPLICIT = {
@@ -196,6 +205,71 @@ DAY_EXPLICIT = {
     "sideBarBadgeBg": "12c78f",
     "sideBarBadgeBgMuted": "a9a8b5",
     "sideBarBadgeFg": INK,
+
+    # ---- The rest of the Charmtone palette -------------------------------
+    # One accent alone reads as monochrome. These are the token families that
+    # are *meant* to be multicoloured, so the guide's violet, magenta and gray
+    # land where they carry meaning instead of being sprinkled at random.
+    # They sit in upstream's kColorizeIgnoredKeys, so the accent colorizer
+    # never touches them - only a theme file can.
+
+    # Smoke: strokes and separators. It is a light gray, so it belongs on
+    # borders and dividers, never on body text over a light background.
+    "menuSeparatorFg": SMOKE,
+    "inputBorderFg": SMOKE,
+    "checkboxFg": SMOKE,
+    "scrollBarBg": "6b6a7847",
+    "scrollBarBgOver": "6b6a7870",
+
+    # Charple -> Dolly -> Blush make the premium and gift gradients, which is
+    # the one place upstream already expects a three-stop violet-to-pink ramp.
+    "premiumButtonBg1": CHARPLE,
+    "premiumButtonBg2": "a855ff",
+    "premiumButtonBg3": DOLLY,
+    "premiumIconBg1": CHARPLE,
+    "premiumIconBg2": DOLLY,
+    "premiumIconBg3": "12c78f",
+
+    # Avatar colours: the most visible multicoloured surface in a chat list.
+    # Backgrounds carry white initials, so each is a mid-tone Charmtone
+    # derivative rather than the neon original, and every NameFg is a darker
+    # sibling that stays readable on the light bubble background.
+    "historyPeer1UserpicBg": "e26fe2",   # magenta
+    "historyPeer1NameFg": "b028b0",
+    "historyPeer2UserpicBg": "5ad9b0",   # mint
+    "historyPeer2NameFg": "0a7d58",
+    "historyPeer3UserpicBg": "8f7bff",   # violet
+    "historyPeer3NameFg": "5a3fd6",
+    "historyPeer4UserpicBg": "6fd0f5",   # sea
+    "historyPeer4NameFg": "1c88a8",
+    "historyPeer5UserpicBg": "b694f9",   # lavender
+    "historyPeer5NameFg": "7442c8",
+    "historyPeer6UserpicBg": "ff8fd0",   # pink
+    "historyPeer6NameFg": "cd3f86",
+    "historyPeer7UserpicBg": "7ee8c8",   # bok mint
+    "historyPeer7NameFg": "12907a",
+    "historyPeer8UserpicBg": "ffa46b",   # warm counterweight
+    "historyPeer8NameFg": "ce671b",
+
+    # File / shared-media chips.
+    "msgFile1Bg": "8f7bff",
+    "msgFile2Bg": "5ad9b0",
+    "msgFile3Bg": "e26fe2",
+    "msgFile4Bg": "ffa46b",
+
+    # Settings icons: the other place the palette is visibly on display.
+    "settingsIconBg1": "e26fe2",
+    "settingsIconBg2": "12c78f",
+    "settingsIconBg3": "ffa46b",
+    "settingsIconBg4": "6fd0f5",
+    "settingsIconBg5": CHARPLE,
+    "settingsIconBg6": "a855ff",
+    "settingsIconBg8": "ff8fd0",
+    "settingsIconBgArchive": "9a98a8",
+
+    # Bok is the light-mint variant: online presence and accent hovers.
+    "dialogsOnlineBadgeFg": "0fb582",
+    "historySendIconFgOver": "0a7d58",
 }
 
 PROFILES = {
@@ -241,11 +315,14 @@ def transform_line(line, explicit):
     name, value, rest = m.group("name"), m.group("value"), m.group("rest")
     if not value.startswith("#"):
         return line
-    if any(name.startswith(p) for p in KEEP_PREFIXES):
-        return line
     rgb, alpha = value[1:7].lower(), value[7:9].lower()
     out = explicit.get(name)
     if out is None:
+        # KEEP_PREFIXES only shields tokens the table does not claim - an
+        # explicit value always wins, which is how the Charmtone colours reach
+        # the premium gradients.
+        if any(name.startswith(p) for p in KEEP_PREFIXES):
+            return line
         out = transform_hex(name, rgb) + alpha
     elif len(out) == 6:
         # An explicit RRGGBB inherits the base token's alpha; an explicit
@@ -271,10 +348,22 @@ def build(profile_name):
         f"// from upstream's {profile['base']} - edit the generator, not this"
         " file.\n")
     out_lines = [transform_line(l, explicit) for l in colors.splitlines()]
-    out_colors = header + "\n".join(out_lines) + "\n"
 
-    missing = sorted(
+    # A base file only carries the tokens upstream chose to override; anything
+    # else silently falls back to the compiled LIGHT palette. Explicit tokens
+    # the base omits are therefore appended, not dropped - that is how the
+    # premium gradients and settings icons get ClauGram colours at all.
+    appended = sorted(
         n for n in explicit if not re.search(rf"^{n}:", colors, re.M))
+    if appended:
+        out_lines.append("")
+        out_lines.append("// Tokens absent from the base file, added by"
+                         " ClauGram.")
+        for name in appended:
+            value = explicit[name]
+            out_lines.append(f"{name}: #{value};")
+
+    out_colors = header + "\n".join(out_lines) + "\n"
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as dst:
@@ -287,15 +376,12 @@ def build(profile_name):
     with open(dst_path, "wb") as f:
         f.write(buffer.getvalue())
 
-    changed = sum(1 for a, b in zip(colors.splitlines(), out_lines) if a != b)
-    print(f"{profile['out']}: {changed} of {len(out_lines)} lines changed, "
-          f"{len(explicit) - len(missing)} explicit applied")
-    if missing:
-        print("  NOT PRESENT in the base (would fall back to compiled "
-              "light defaults):")
-        for n in missing:
-            print(f"    {n}")
-    return len(missing)
+    base_lines = colors.splitlines()
+    changed = sum(1 for a, b in zip(base_lines, out_lines) if a != b)
+    print(f"{profile['out']}: {len(explicit)} explicit tokens, "
+          f"{changed} of {len(base_lines)} base lines changed, "
+          f"{len(appended)} appended")
+    return 0
 
 
 def main():
