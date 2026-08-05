@@ -13,6 +13,15 @@ files in the repository root.
 namespace ClauGram {
 namespace {
 
+base::options::toggle BrandColors({
+	.id = kOptionBrandColors,
+	.name = "ClauGram brand colors",
+	.description = "Use the emerald ClauGram identity for the built-in"
+		" themes. Turn off for stock Telegram colors.",
+	.defaultValue = true,
+	.restartRequired = true,
+});
+
 base::options::toggle CompactChatList({
 	.id = kOptionCompactChatList,
 	.name = "Compact chat list",
@@ -30,6 +39,7 @@ base::options::toggle MessageSeconds({
 
 } // namespace
 
+const char kOptionBrandColors[] = "claugram-brand-colors";
 const char kOptionCompactChatList[] = "claugram-compact-chat-list";
 const char kOptionMessageSeconds[] = "claugram-message-seconds";
 

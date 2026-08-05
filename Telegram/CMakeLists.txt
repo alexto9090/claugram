@@ -526,6 +526,8 @@ PRIVATE
     chat_helpers/ttl_media_layer_widget.h
 
 # >>> ClauGram
+    claugram/core/claugram_brand.cpp
+    claugram/core/claugram_brand.h
     claugram/core/claugram_options.cpp
     claugram/core/claugram_options.h
     claugram/core/claugram_version.h

@@ -24,8 +24,14 @@ StartWidget::StartWidget(
 	not_null<Data*> data)
 : Step(parent, account, data, true) {
 	setMouseTracking(true);
-	setTitleText(rpl::single(u"ClauGram Desktop"_q)); // ClauGram
-	setDescriptionText(tr::lng_intro_about());
+// >>> ClauGram
+	// Literals, not lang keys: Telegram serves a cloud language pack that
+	// overrides lng_* strings once the app connects, so editing
+	// lang.strings only changes the offline fallback nobody sees.
+	setTitleText(rpl::single(u"ClauGram Desktop"_q));
+	setDescriptionText(rpl::single(
+		u"Welcome to the ClauGram Desktop app.\nIt's fast and secure."_q));
+// <<< ClauGram
 	show();
 }
 

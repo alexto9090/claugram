@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/themes/window_themes_embedded.h"
 
+// >>> ClauGram
+#include "claugram/core/claugram_brand.h"
+// <<< ClauGram
+
 #include "base/platform/base_platform_info.h"
 #include "lang/lang_keys.h"
 #include "storage/serialize_common.h"
@@ -211,7 +215,12 @@ style::colorizer ColorizerForTheme(const QString &absolutePath) {
 	if (const auto accent = colors.get(i->type)) {
 		return ColorizerFrom(*i, *accent);
 	}
-	return {};
+// >>> ClauGram
+	// No user-chosen accent: apply the brand accent to the stock embedded
+	// themes. claugram-night already carries the identity, and its scheme
+	// accent equals the brand accent, so the colorizer is a no-op there.
+	return ClauGram::BrandColorizer(*i);
+// <<< ClauGram
 }
 
 void Colorize(EmbeddedScheme &scheme, const style::colorizer &colorizer) {
@@ -261,14 +270,16 @@ std::vector<EmbeddedScheme> EmbeddedThemes() {
 		},
 		EmbeddedScheme{
 			EmbeddedType::Night,
-			qColor("485761"),
-			qColor("5ca7d4"),
+// >>> ClauGram
+			qColor("46545e"),
+			qColor("12c78f"),
 			qColor("6b808d"),
 			qColor("6b808d"),
-			qColor("5ca7d4"),
+			qColor("12c78f"),
 			name(tr::lng_settings_theme_tinted),
-			":/gui/night.tdesktop-theme",
-			qColor("5288c1")
+			":/gui/claugram-night.tdesktop-theme",
+			qColor("12c78f")
+// <<< ClauGram
 		},
 		EmbeddedScheme{
 			EmbeddedType::NightGreen,

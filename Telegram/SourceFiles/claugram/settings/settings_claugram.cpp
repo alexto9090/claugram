@@ -75,6 +75,11 @@ void SetupClauGram(
 		not_null<Window::Controller*> window,
 		not_null<Ui::VerticalLayout*> container) {
 	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container, rpl::single(u"Appearance"_q));
+
+	AddOptionToggle(window, container, kOptionBrandColors);
+
+	Ui::AddSkip(container);
 	Ui::AddSubsectionTitle(container, rpl::single(u"Chats"_q));
 
 	AddOptionToggle(window, container, kOptionCompactChatList);

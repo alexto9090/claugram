@@ -10,6 +10,7 @@ files in the repository root.
 
 namespace ClauGram {
 
+extern const char kOptionBrandColors[];
 extern const char kOptionCompactChatList[];
 extern const char kOptionMessageSeconds[];
 
