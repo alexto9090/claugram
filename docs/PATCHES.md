@@ -47,6 +47,14 @@ the diff against `telegramdesktop/tdesktop`, the cheaper every upstream merge.
 | `Telegram/Resources/langs/lang.strings` | `lng_intro_about`: drop the "official Telegram Desktop" claim | 1 line | Restore the upstream string |
 | `Telegram/Resources/winrc/Telegram.rc` | Executable metadata: publisher, product name, copyright | 4 `VALUE` lines | Restore the upstream values |
 | `.gitignore` | Fallback so a credentials file copied into the tree can never be committed | 1 marked block appended at the end | Delete the marked block |
+| `Telegram/Resources/art/icon*.png`, `icon256.ico`, `logo_256*.png`, `icon_round512@2x.png` | ClauGram application icon. Telegram's terms forbid unofficial clients using the official logo | 17 binary files replaced, no code change | `git checkout <upstream-tag> -- Telegram/Resources/art` |
+| `Telegram/Telegram/Images.xcassets/Icon.appiconset/*.png` | Same icon, macOS asset catalogue | 10 binary files replaced; `Contents.json` untouched | `git checkout <upstream-tag> -- Telegram/Telegram/Images.xcassets` |
+
+**Regenerating the icons:** all 27 assets come from a single 1024x1024 master
+with an alpha channel. Sizes and filenames were read from what upstream already
+shipped, so the set is a drop-in replacement — no build file, `.rc` or
+`Contents.json` needs changing. `icon_green.png` and `iconbig_green.png` are
+unreferenced upstream leftovers and are deliberately left alone.
 
 **Note on `lang.strings`:** this is the one file ClauGram edits that upstream
 churns heavily, so it is the most likely source of merge conflicts. Keep edits
