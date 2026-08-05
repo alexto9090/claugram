@@ -53,26 +53,30 @@ JULEP = "00ffb2"                  # brightest mint - fills and dark-theme text
 BOK = "68ffd6"                    # lighter mint - hovers, online badge
 CHARPLE = "6b50ff"                # violet - secondary accent
 DOLLY = "ff60ff"                  # magenta - tertiary accent
-BLUSH = "ff84ff"                  # lighter magenta - hovers of Dolly
-SMOKE = "bfbcc8"                  # light gray - dividers, borders, strokes
+# Blush (lighter magenta) has no natural home in the messaging UI yet - it is
+# kept documented for future accents. SMOKE is the light gray.
+SMOKE = "bfbcc8"
 
 KEEP_PREFIXES = ("premium", "gift", "boxTextFgGood", "boxTextFgError")
 
 NIGHT_EXPLICIT = {
-    # Core surfaces and text (Crush charcoal + light gray).
-    "windowBg": "1a1a22",
-    "windowBgOver": "232230",
-    "windowBgRipple": "2a2837",
-    "windowFg": "dfdfe5",
-    "windowFgOver": "e6e5ec",
-    "windowSubTextFg": "706f7b",
-    "windowSubTextFgOver": "7f7e8b",
-    "windowBoldFg": "ededf2",
-    "windowBoldFgOver": "f2f1f6",
-    # Brand accent surfaces.
+    # Core surfaces and text. Pepper is the guide's official dark background;
+    # White carries primary text and Smoke plays its real Charmtone role here,
+    # secondary text over dark.
+    "windowBg": "201f26",
+    "windowBgOver": "2a2933",
+    "windowBgRipple": "34323f",
+    "windowFg": "ffffff",
+    "windowFgOver": "ffffff",
+    "windowSubTextFg": SMOKE,
+    "windowSubTextFgOver": "cccad4",
+    "windowBoldFg": "ffffff",
+    "windowBoldFgOver": "ffffff",
+    # Brand accent surfaces. Links use Bok, the light mint, brighter than the
+    # emerald fills so they read on Pepper.
     "windowBgActive": "12c78f",
     "windowFgActive": INK,
-    "windowActiveTextFg": "2be3ad",
+    "windowActiveTextFg": BOK,
     "activeButtonBg": "12c78f",
     "activeButtonBgOver": "0fb582",
     "activeButtonBgRipple": "0da173",
@@ -82,12 +86,27 @@ NIGHT_EXPLICIT = {
     "activeButtonSecondaryFgOver": "0a3a2a",
     "activeLineFg": "12c78f",
     "activeLineFgError": "e46f6f",
-    "lightButtonBg": "1a1a22",
-    "lightButtonBgOver": "1f2b27",
-    "lightButtonBgRipple": "254237",
-    "lightButtonFg": "2be3ad",
-    "lightButtonFgOver": "2be3ad",
+    "lightButtonBg": "201f26",
+    "lightButtonBgOver": "24332c",
+    "lightButtonBgRipple": "2a4a3c",
+    "lightButtonFg": BOK,
+    "lightButtonFgOver": BOK,
     "filterInputBorderFg": "12c78f",
+    # Window chrome and the folders strip: one step deeper than Pepper.
+    "titleBg": "1a1920",
+    "titleBgActive": "201f26",
+    "titleFg": SMOKE,
+    "titleFgActive": "ffffff",
+    "sideBarBg": "1a1920",
+    "sideBarBgActive": "201f26",
+    "sideBarBgRipple": "2a2933",
+    "sideBarTextFg": SMOKE,
+    "sideBarTextFgActive": BOK,
+    "sideBarIconFg": "9a98a8",
+    "sideBarIconFgActive": BOK,
+    "sideBarBadgeBg": "12c78f",
+    "sideBarBadgeBgMuted": "4a4856",
+    "sideBarBadgeFg": INK,
     # Chat list.
     "dialogsBgActive": "12c78f",
     "dialogsNameFgActive": INK,
@@ -97,25 +116,78 @@ NIGHT_EXPLICIT = {
     "dialogsUnreadBg": "12c78f",
     "dialogsUnreadBgActive": "0e1613",
     "dialogsUnreadFg": INK,
-    "dialogsUnreadFgActive": "2be3ad",
+    "dialogsUnreadFgActive": BOK,
     "dialogsUnreadBgMuted": "3a3946",
     "dialogsUnreadBgMutedActive": "1d2d26",
+    "dialogsOnlineBadgeFg": JULEP,
     # Message bubbles.
-    "msgInBg": "232230",
-    "msgInBgSelected": "2e2c40",
+    "msgInBg": "2a2933",
+    "msgInBgSelected": "3a3746",
     "msgOutBg": "16352b",
     "msgOutBgSelected": "1d4436",
     "msgFileInBg": "12c78f",
     "msgFileOutBg": "12c78f",
-    "historyOutIconFg": "2be3ad",
-    "historyOutIconFgSelected": "35f0b9",
+    "historyOutIconFg": BOK,
+    "historyOutIconFgSelected": "8ff0d4",
     # Intro / cover surfaces carry the secondary violet from the guide.
     "introCoverTopBg": "6e5cfe",
     "introCoverBottomBg": "4f3ed6",
     # Composition area.
-    "historyComposeAreaBg": "1f1e29",
+    "historyComposeAreaBg": "25242e",
     "historySendIconFg": "12c78f",
-    "historySendIconFgOver": "2be3ad",
+    "historySendIconFgOver": BOK,
+    # Separators and strokes: dark siblings of the surfaces. Smoke itself is
+    # too bright for hairlines on Pepper - here it is text, not borders.
+    "menuSeparatorFg": "2f2e3a",
+    "inputBorderFg": "3a3946",
+    "checkboxFg": "4a4856",
+    "menuIconFg": "9a98a8",
+    "menuIconFgOver": SMOKE,
+    # Scrollbars: translucent Smoke, visible over Pepper.
+    "scrollBarBg": "bfbcc847",
+    "scrollBarBgOver": "bfbcc870",
+    "scrollBg": "bfbcc814",
+    "scrollBgOver": "bfbcc826",
+    # ---- The rest of the Charmtone palette -------------------------------
+    # Userpic backgrounds match the day theme (same identity in both modes);
+    # group-chat name colours are bright siblings instead, because they sit on
+    # the dark incoming bubble where the day theme's sunken NameFg would vanish.
+    "historyPeer1UserpicBg": "e26fe2",
+    "historyPeer1NameFg": "f08af0",
+    "historyPeer2UserpicBg": "5ad9b0",
+    "historyPeer2NameFg": BOK,
+    "historyPeer3UserpicBg": "8f7bff",
+    "historyPeer3NameFg": "a99cff",
+    "historyPeer4UserpicBg": "6fd0f5",
+    "historyPeer4NameFg": "8fd8f7",
+    "historyPeer5UserpicBg": "b694f9",
+    "historyPeer5NameFg": "cdb3ff",
+    "historyPeer6UserpicBg": "ff8fd0",
+    "historyPeer6NameFg": "ff9fd6",
+    "historyPeer7UserpicBg": "7ee8c8",
+    "historyPeer7NameFg": "8ff0d4",
+    "historyPeer8UserpicBg": "ffa46b",
+    "historyPeer8NameFg": "ffb37e",
+    # File chips, settings icons and premium gradient: identical to day - one
+    # identity across both modes.
+    "msgFile1Bg": "8f7bff",
+    "msgFile2Bg": "5ad9b0",
+    "msgFile3Bg": "e26fe2",
+    "msgFile4Bg": "ffa46b",
+    "premiumButtonBg1": CHARPLE,
+    "premiumButtonBg2": "a855ff",
+    "premiumButtonBg3": DOLLY,
+    "premiumIconBg1": CHARPLE,
+    "premiumIconBg2": DOLLY,
+    "premiumIconBg3": "12c78f",
+    "settingsIconBg1": "e26fe2",
+    "settingsIconBg2": "12c78f",
+    "settingsIconBg3": "ffa46b",
+    "settingsIconBg4": "6fd0f5",
+    "settingsIconBg5": CHARPLE,
+    "settingsIconBg6": "a855ff",
+    "settingsIconBg8": "ff8fd0",
+    "settingsIconBgArchive": "56545f",
 }
 
 DAY_EXPLICIT = {
@@ -279,9 +351,15 @@ PROFILES = {
         "base": "night.tdesktop-theme",
         "out": "claugram-night.tdesktop-theme",
         "explicit": NIGHT_EXPLICIT,
-        # Upstream's night background is a single pixel, i.e. a flat colour.
-        # Left alone for now: the dark theme is a separate pass.
-        "background": None,
+        # Upstream's night wallpaper is a single pixel (a flat colour). The
+        # same four-corner blend as day, in deep tones: emerald, Charple and
+        # Dolly barely lifting off Pepper so dark bubbles still read on it.
+        # A JPEG replaces the 1x1 PNG; build() swaps the zip member by name.
+        "background": {
+            "name": "background.jpg",
+            "size": 512,
+            "corners": ("1c2f28", "262242", "33202e", "201f26"),
+        },
     },
     "day": {
         "base": "day-custom-base.tdesktop-theme",
