@@ -104,18 +104,24 @@ NIGHT_EXPLICIT = {
     "sideBarTextFgActive": BOK,
     "sideBarIconFg": "9a98a8",
     "sideBarIconFgActive": BOK,
-    "sideBarBadgeBg": "12c78f",
+    # Folder badges share the same one-fg-for-both shape as the chat list.
+    "sideBarBadgeBg": "0a7d58",
     "sideBarBadgeBgMuted": "4a4856",
-    "sideBarBadgeFg": INK,
+    "sideBarBadgeFg": "ffffff",
     # Chat list.
     "dialogsBgActive": "12c78f",
     "dialogsNameFgActive": INK,
     "dialogsChatIconFgActive": INK,
     "dialogsTextFgActive": "13372a",
     "dialogsDateFgActive": "155741",
-    "dialogsUnreadBg": "12c78f",
+    # Unread badges. One fg serves BOTH the normal and the muted badge
+    # (unread_badge_paint.cpp picks by active/over only), and the muted one is
+    # a deliberately quiet dark grey - so the text has to be white, and the
+    # normal badge takes the deep emerald that carries white at ~5.1:1. The
+    # bright #12c78f stays everywhere else; only the badge fill deepens.
+    "dialogsUnreadBg": "0a7d58",
     "dialogsUnreadBgActive": "0e1613",
-    "dialogsUnreadFg": INK,
+    "dialogsUnreadFg": "ffffff",
     "dialogsUnreadFgActive": BOK,
     "dialogsUnreadBgMuted": "3a3946",
     "dialogsUnreadBgMutedActive": "1d2d26",
@@ -153,6 +159,16 @@ NIGHT_EXPLICIT = {
     "scrollBarBgOver": "bfbcc870",
     "scrollBg": "bfbcc814",
     "scrollBgOver": "bfbcc826",
+    # These alias windowFgActive but never land on the accent: they paint on
+    # dark media surfaces, dark overlays or the red close/YouTube buttons, in
+    # both themes. With windowFgActive set to dark ink they inherited it and
+    # went invisible. See DAY_EXPLICIT for the same block.
+    "radialFg": "ffffff",
+    "stickerPanDeleteFg": "ffffff",
+    "historyForwardChooseFg": "ffffff",
+    "mediaviewMenuFg": "ffffff",
+    "titleButtonCloseFgOver": "ffffff",
+    "youtubePlayIconFg": "ffffff",
     # ---- The rest of the Charmtone palette -------------------------------
     # Userpic backgrounds match the day theme (same identity in both modes);
     # group-chat name colours are bright siblings instead, because they sit on
@@ -269,10 +285,19 @@ DAY_EXPLICIT = {
     # Menus.
     "menuIconFg": "706f7b",
     "menuIconFgOver": "5f5e6a",
-    # Scrollbars: translucent charcoal instead of pure black, so they belong
-    # to the same family as the text. All eight are root tokens.
-    "scrollBarBg": "1a1a2247",
-    "scrollBarBgOver": "1a1a2270",
+    # Dark surfaces that exist in the light theme too - the media viewer, the
+    # forward overlay, the red close and YouTube buttons. They alias
+    # windowFgActive (dark ink here), so they need spelling out as white.
+    "radialFg": "ffffff",
+    "stickerPanDeleteFg": "ffffff",
+    "historyForwardChooseFg": "ffffff",
+    "mediaviewMenuFg": "ffffff",
+    "titleButtonCloseFgOver": "ffffff",
+    "youtubePlayIconFg": "ffffff",
+    # Scrollbars: a mid-grey bar over a charcoal-tinted trough, both
+    # translucent so they belong to the same family as the text.
+    "scrollBarBg": "6b6a7847",
+    "scrollBarBgOver": "6b6a7870",
     "scrollBg": "1a1a2214",
     "scrollBgOver": "1a1a2226",
     # The folders strip. These twelve are root tokens hardcoded to Telegram's
@@ -301,8 +326,6 @@ DAY_EXPLICIT = {
     "menuSeparatorFg": SMOKE,
     "inputBorderFg": SMOKE,
     "checkboxFg": SMOKE,
-    "scrollBarBg": "6b6a7847",
-    "scrollBarBgOver": "6b6a7870",
 
     # Charple -> Dolly -> Blush make the premium and gift gradients, which is
     # the one place upstream already expects a three-stop violet-to-pink ramp.
@@ -350,9 +373,9 @@ DAY_EXPLICIT = {
     "settingsIconBg8": "ff8fd0",
     "settingsIconBgArchive": "9a98a8",
 
-    # Bok is the light-mint variant: online presence and accent hovers.
+    # Online presence. A mid emerald rather than Julep's neon, which would
+    # glare on a light background.
     "dialogsOnlineBadgeFg": "0fb582",
-    "historySendIconFgOver": "0a7d58",
 }
 
 PROFILES = {
