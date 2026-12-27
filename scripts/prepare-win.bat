@@ -34,6 +34,11 @@ REM opus stage verifies its download with that cmdlet and fails. Clearing the
 REM variable makes 5.1 fall back to its built-in default module paths.
 set "PSModulePath="
 
+REM Launched from Git Bash, PATH carries Unix find/sort ahead of the Windows
+REM ones, and libwebp's Makefile.vc detects the architecture with Windows
+REM find.exe ("find: 'x86': No such file"). Put System32 first.
+set "PATH=%SystemRoot%\System32;%PATH%"
+
 echo [ClauGram] Platform=%Platform%
 echo [ClauGram] BuildPath=%BUILD_PATH%
 echo [ClauGram] prepare start %DATE% %TIME%
