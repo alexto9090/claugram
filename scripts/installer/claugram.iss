@@ -75,6 +75,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#SourceDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+; Since tdesktop 7.4.6, HTML widgets render in a separate, locked-down helper
+; process. The app looks for it at modules\<arch>\TelegramWidgetHelper.exe
+; next to the exe and checks its SHA-256 against the digest built into
+; ClauGram.exe, so it must be the helper from the very same build.
+Source: "{#SourceDir}\modules\x64\TelegramWidgetHelper.exe"; DestDir: "{app}\modules\x64"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"

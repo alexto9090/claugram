@@ -93,6 +93,9 @@ files from the upstream tag.
 Upstream's `Telegram/build/setup.iss` is deliberately not used: it carries
 Telegram's AppId, so an installer built from it would replace - and on uninstall
 remove - an official Telegram Desktop on the same machine.
+Since tdesktop 7.4.6 the build also produces `modules/x64/TelegramWidgetHelper.exe`,
+the sandboxed HTML widget process; the installer ships it next to the exe, and
+it must come from the same build, since the app checks its SHA-256.
 
 **Regenerating the icons:** all 27 assets come from a single 1024x1024 master
 with an alpha channel. Sizes and filenames were read from what upstream already

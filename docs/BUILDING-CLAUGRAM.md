@@ -169,9 +169,9 @@ msys2 offers no older nasm package (every repo is at 3.02-1), so pin the
 assembler by hand:
 
 1. Download the official [NASM 2.16.03 win64 build](https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/win64/nasm-2.16.03-win64.zip).
-2. Back up `ThirdParty\msys64\mingw64\bin\nasm.exe` and replace it with the
-   2.16.03 binary.
-3. Re-run `win.bat skip-release qt6` — completed stages are cached and skipped,
+2. Back up `ThirdParty\msys64\ucrt64\bin\nasm.exe` (`mingw64` before tdesktop
+   v7.5) and replace it with the 2.16.03 binary.
+3. Re-run `scripts\prepare-win.bat` — completed stages are cached and skipped,
    so it resumes at libvpx.
 
 Do this **before** the first `prepare` run to avoid the failure entirely.
@@ -182,6 +182,38 @@ protects the whole dependency tree.
 **TODO (CI, task M5):** the Windows workflow must pin nasm the same way; a fresh
 runner would otherwise install msys2's 3.02 and hit this. Remove this workaround
 once msys2 ships a fixed nasm 3.x.
+
+### Upgrading to tdesktop v7.5 (from v7.0) — found 2026-12-27
+
+Moving the base from v7.0.6 to v7.5.4 rebuilds every dependency (Qt 6.12.1,
+OpenSSL 3.5.10, FFmpeg 8.1, a Rust stage). Prepare it in a **separate build
+path** (a `git worktree` with its own `Libraries/` and a copy of
+`ThirdParty/`), so the working build stays usable until the new one is
+verified. Four environment problems came up, all fixed or documented here:
+
+1. **jom vanishes.** v7.5 re-runs the `jom` stage, whose download from
+   `master.qt.io` can extract nothing; the script does not check, and the
+   OpenSSL stage then fails with `'jom' is not recognized`. Copy
+   `ThirdParty\jom\` (jom 1.1.3) from a working tree and re-run.
+2. **NASM 3.02 again.** v7.5 reinstalls MSYS2 and its nasm 3.02, now in
+   `ucrt64\bin`. Pin 2.16.03 there before the libvpx stage (section above).
+3. **`Get-FileHash` missing.** With PowerShell 7 installed, `PSModulePath`
+   makes Windows PowerShell 5.1 load the 7.x Utility module; the opus stage
+   checks its download hash with that cmdlet and fails.
+   `scripts/prepare-win.bat` now clears the variable.
+4. **Unix `find` shadows Windows `find.exe`** when launched from Git Bash;
+   libvpx/libwebp `Makefile.vc` fails with `find: 'x86': No such file`.
+   `scripts/prepare-win.bat` now puts System32 first in PATH.
+
+Two harmless messages also appear: `'vswhere.exe' is not recognized` from
+vcvars64, and `'-x' is not recognized` from OpenSSL's perlasm feature probe
+(it falls back to generic code for three AVX-512 IFMA routines).
+
+v7.5 also dropped the `qt6` switch from both `prepare.py` and `run_cmake.py`;
+the latter forwards unknown arguments to cmake as a source path, so our
+scripts no longer pass it. Build output now includes
+`modules\x64\TelegramWidgetHelper.exe`, the sandboxed HTML widget process,
+which the installer must ship (see `docs/PATCHES.md`).
 
 ## CMake presets
 
