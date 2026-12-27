@@ -31,6 +31,12 @@
 ; Stable forever: changing it makes Windows treat a new build as a different
 ; program, so upgrades would install side by side instead of replacing.
 #define MyAppId "16FB8F1C-7649-4630-B54A-3826E523C498"
+; Must match AppUserModelIdBase in platform/win/windows_app_user_model_id.cpp.
+; The app finds this Start menu shortcut and keeps it as its only one (adding
+; the notification activator and the "telegram" search keyword itself), so
+; Windows shows "ClauGram" instead of a second "Telegram" entry.
+#define MyAppUserModelId "AlextoDevs.ClauGram"
+#define MyShortcutComment "Cliente no oficial de Telegram"
 #define CurrentYear GetDateTimeString('yyyy','','')
 
 [Setup]
@@ -82,9 +88,9 @@ Source: "{#SourceDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\modules\x64\TelegramWidgetHelper.exe"; DestDir: "{app}\modules\x64"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; Comment: "{#MyShortcutComment}"; AppUserModelID: "{#MyAppUserModelId}"
 Name: "{group}\{cm:UninstallProgram,{#MyAppShortName}}"; Filename: "{uninstallexe}"
-Name: "{userdesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{userdesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; Comment: "{#MyShortcutComment}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppShortName}}"; Flags: nowait postinstall skipifsilent

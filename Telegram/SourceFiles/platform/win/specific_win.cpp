@@ -172,10 +172,14 @@ bool ManageAppLink(
 		}
 		return false;
 	}
-	const auto lnk = QString::fromWCharArray(startupFolder)
-		+ '\\'
-		+ AppFile.utf16()
-		+ u".lnk"_q;
+	// ClauGram: begin
+	const auto folder = QString::fromWCharArray(startupFolder) + '\\';
+	const auto legacy = folder + u"Telegram.lnk"_q;
+	if (AppUserModelId::IsMyShortcut(legacy)) {
+		QFile::remove(legacy);
+	}
+	const auto lnk = folder + u"ClauGram.lnk"_q;
+	// ClauGram: end
 	if (!create) {
 		QFile::remove(lnk);
 		return true;
@@ -353,6 +357,39 @@ void start() {
 
 } // namespace ThirdParty
 
+// ClauGram: begin
+namespace {
+
+// Older builds named their links Telegram.lnk; recreate the ones pointing at
+// this exe under our own name. Telegram's own links are left alone.
+void MigrateLegacyLinks() {
+#ifndef OS_WIN_STORE
+	const auto co = CoInitialize(nullptr);
+	const auto coGuard = gsl::finally([&] {
+		if (SUCCEEDED(co)) {
+			CoUninitialize();
+		}
+	});
+	AppUserModelId::CleanupLegacyShortcut();
+	const auto hasLegacy = [](const GUID &folderId) {
+		PWSTR folder = nullptr;
+		const auto hr = SHGetKnownFolderPath(folderId, 0, nullptr, &folder);
+		const auto guard = gsl::finally([&] { CoTaskMemFree(folder); });
+		return SUCCEEDED(hr) && AppUserModelId::IsMyShortcut(
+			QString::fromWCharArray(folder) + u"\\Telegram.lnk"_q);
+	};
+	if (hasLegacy(FOLDERID_Startup)) {
+		AutostartToggle(true);
+	}
+	if (hasLegacy(FOLDERID_SendTo)) {
+		psSendToMenu(true, true);
+	}
+#endif // OS_WIN_STORE
+}
+
+} // namespace
+// ClauGram: end
+
 void start() {
 	const auto supported = base::WinRT::Supported();
 	LOG(("WinRT Supported: %1").arg(Logs::b(supported)));
@@ -363,6 +400,7 @@ void start() {
 	const auto appUserModelId = AppUserModelId::Id();
 	SetCurrentProcessExplicitAppUserModelID(appUserModelId.c_str());
 	LOG(("AppUserModelID: %1").arg(appUserModelId));
+	MigrateLegacyLinks(); // ClauGram
 }
 
 void finish() {
@@ -461,8 +499,8 @@ void AutostartToggle(bool enabled, Fn<void(bool)> done) {
 		silent,
 		FOLDERID_Startup,
 		L"-autostart",
-		L"Telegram autorun link.\n"
-		"You can disable autorun in Telegram settings.");
+		L"ClauGram autorun link.\n" // ClauGram
+		"You can disable autorun in ClauGram settings."); // ClauGram
 	if (done) {
 		done(enabled && success);
 	}
@@ -837,8 +875,8 @@ void psSendToMenu(bool send, bool silent) {
 		silent,
 		FOLDERID_SendTo,
 		L"--",
-		L"Telegram send to link.\n"
-		"You can disable send to menu item in Telegram settings.");
+		L"ClauGram send to link.\n" // ClauGram
+		"You can disable send to menu item in ClauGram settings."); // ClauGram
 }
 
 // Stubs while we still support Windows 7.

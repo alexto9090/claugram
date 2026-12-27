@@ -24,12 +24,38 @@ constexpr auto kMaxFileLen = MAX_PATH * 2;
 const PROPERTYKEY pkey_AppUserModel_ID = { { 0x9F4C2855, 0x9F79, 0x4B39, { 0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3 } }, 5 };
 const PROPERTYKEY pkey_AppUserModel_StartPinOption = { { 0x9F4C2855, 0x9F79, 0x4B39, { 0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3 } }, 12 };
 const PROPERTYKEY pkey_AppUserModel_ToastActivator = { { 0x9F4C2855, 0x9F79, 0x4B39, { 0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3 } }, 26 };
+const PROPERTYKEY pkey_Keywords = { { 0xF29F85E0, 0x4FF9, 0x1068, { 0xAB, 0x91, 0x08, 0x00, 0x2B, 0x27, 0xB3, 0xD9 } }, 5 }; // ClauGram
 
 #ifdef OS_WIN_STORE
 const WCHAR AppUserModelIdBase[] = L"Telegram.TelegramDesktop.Store";
 #else // OS_WIN_STORE
-const WCHAR AppUserModelIdBase[] = L"Telegram.TelegramDesktop";
+const WCHAR AppUserModelIdBase[] = L"AlextoDevs.ClauGram"; // ClauGram
 #endif // OS_WIN_STORE
+
+// ClauGram: begin
+// Start search still finds the app by "telegram"; the name stays ClauGram.
+// Returns true when the store was changed and needs a commit.
+bool EnsureSearchKeywords(IPropertyStore *store) {
+	PROPVARIANT current;
+	if (SUCCEEDED(store->GetValue(pkey_Keywords, &current))) {
+		WCHAR buffer[MAX_PATH] = { 0 };
+		const auto read = PropVariantToString(current, buffer, MAX_PATH);
+		PropVariantClear(&current);
+		const auto words = std::wstring_view(buffer);
+		if (SUCCEEDED(read) && words.find(L"telegram") != words.npos) {
+			return false;
+		}
+	}
+	PCWSTR words[] = { L"telegram" };
+	PROPVARIANT value;
+	if (!SUCCEEDED(InitPropVariantFromStringVector(words, 1, &value))) {
+		return false;
+	}
+	const auto hr = store->SetValue(pkey_Keywords, value);
+	PropVariantClear(&value);
+	return SUCCEEDED(hr);
+}
+// ClauGram: end
 
 [[nodiscard]] QString PinnedIconsPath() {
 	WCHAR wstrPath[kMaxFileLen] = {};
@@ -207,40 +233,51 @@ QString systemShortcutPath() {
 	return QString();
 }
 
-void CleanupShortcut() {
+// ClauGram: begin
+bool IsMyShortcut(const QString &path) {
 	const auto myid = MyExecutablePathId();
-	if (!myid) {
-		return;
+	const auto native = QDir::toNativeSeparators(path).toStdWString();
+	if (!myid || GetFileAttributes(native.c_str()) == INVALID_FILE_ATTRIBUTES) {
+		return false;
 	}
-
-	QString path = systemShortcutPath() + u"Telegram.lnk"_q;
-	std::wstring p = QDir::toNativeSeparators(path).toStdWString();
-
-	DWORD attributes = GetFileAttributes(p.c_str());
-	if (attributes >= 0xFFFFFFF) return; // file does not exist
-
-	auto shellLink = base::WinRT::TryCreateInstance<IShellLink>(
+	const auto co = CoInitialize(nullptr);
+	const auto coGuard = gsl::finally([&] {
+		if (SUCCEEDED(co)) {
+			CoUninitialize();
+		}
+	});
+	const auto shellLink = base::WinRT::TryCreateInstance<IShellLink>(
 		CLSID_ShellLink);
 	if (!shellLink) {
-		return;
+		return false;
 	}
-
-	auto persistFile = shellLink.try_as<IPersistFile>();
-	if (!persistFile) {
-		return;
+	const auto persistFile = shellLink.try_as<IPersistFile>();
+	if (!persistFile
+		|| !SUCCEEDED(persistFile->Load(native.c_str(), STGM_READ))) {
+		return false;
 	}
+	WCHAR target[kMaxFileLen] = { 0 };
+	return SUCCEEDED(shellLink->GetPath(target, kMaxFileLen, nullptr, 0))
+		&& (GetUniqueFileId(target) == myid);
+}
 
-	auto hr = persistFile->Load(p.c_str(), STGM_READWRITE);
-	if (!SUCCEEDED(hr)) return;
-
-	WCHAR szGotPath[MAX_PATH];
-	hr = shellLink->GetPath(szGotPath, MAX_PATH, nullptr, 0);
-	if (!SUCCEEDED(hr)) return;
-
-	if (GetUniqueFileId(szGotPath) == myid) {
-		QFile().remove(path);
+void CleanupLegacyShortcut() {
+	const auto folder = systemShortcutPath();
+	const auto path = folder + u"Telegram.lnk"_q;
+	if (!folder.isEmpty() && IsMyShortcut(path) && QFile::remove(path)) {
+		LOG(("App Info: Removed legacy shortcut \"%1\"").arg(path));
 	}
 }
+
+void CleanupShortcut() {
+	CleanupLegacyShortcut();
+	const auto folder = systemShortcutPath();
+	const auto path = folder + u"ClauGram.lnk"_q;
+	if (!folder.isEmpty() && IsMyShortcut(path)) {
+		QFile::remove(path);
+	}
+}
+// ClauGram: end
 
 bool validateShortcutAt(const QString &path) {
 	const auto native = QDir::toNativeSeparators(path).toStdWString();
@@ -301,6 +338,13 @@ bool validateShortcutAt(const QString &path) {
 	const auto bad2 = !good2 && (toastActivatorPropVar.vt != VT_EMPTY);
 	PropVariantClear(&toastActivatorPropVar);
 	if (good1 && good2) {
+		// ClauGram: begin
+		if (EnsureSearchKeywords(propertyStore.get())
+			&& SUCCEEDED(propertyStore->Commit())
+			&& persistFile->IsDirty() == S_OK) {
+			persistFile->Save(native.c_str(), TRUE);
+		}
+		// ClauGram: end
 		LOG(("App Info: Shortcut validated at \"%1\"").arg(path));
 		return true;
 	} else if (bad1 || bad2) {
@@ -325,6 +369,7 @@ bool validateShortcutAt(const QString &path) {
 	PropVariantClear(&toastActivatorPropVar);
 	if (!SUCCEEDED(hr)) return false;
 
+	EnsureSearchKeywords(propertyStore.get()); // ClauGram
 	hr = propertyStore->Commit();
 	if (!SUCCEEDED(hr)) return false;
 
@@ -345,7 +390,7 @@ bool checkInstalled(QString path = {}) {
 		}
 	}
 
-	const auto installed = u"Telegram Desktop/Telegram.lnk"_q;
+	const auto installed = u"ClauGram Desktop/ClauGram.lnk"_q; // ClauGram
 	const auto old = u"Telegram Win (Unofficial)/Telegram.lnk"_q;
 	return validateShortcutAt(path + installed)
 		|| validateShortcutAt(path + old);
@@ -367,7 +412,7 @@ bool ValidateShortcut() {
 			return true;
 		}
 
-		path += u"Telegram.lnk"_q;
+		path += u"ClauGram.lnk"_q; // ClauGram
 		if (validateShortcutAt(path)) {
 			return true;
 		}
@@ -445,6 +490,7 @@ bool ValidateShortcut() {
 		return false;
 	}
 
+	EnsureSearchKeywords(propertyStore.get()); // ClauGram
 	hr = propertyStore->Commit();
 	if (!SUCCEEDED(hr)) {
 		return false;

@@ -13,6 +13,8 @@ namespace Platform {
 namespace AppUserModelId {
 
 void CleanupShortcut();
+void CleanupLegacyShortcut(); // ClauGram
+[[nodiscard]] bool IsMyShortcut(const QString &path); // ClauGram
 void CheckPinned();
 
 [[nodiscard]] const std::wstring &Id();
