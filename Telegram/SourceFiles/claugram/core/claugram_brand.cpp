@@ -10,6 +10,7 @@ files in the repository root.
 
 #include "claugram/core/claugram_options.h"
 #include "base/options.h"
+#include "data/data_wall_paper.h"
 #include "ui/style/style_palette_colorizer.h"
 #include "window/themes/window_theme.h"
 #include "window/themes/window_themes_embedded.h"
@@ -21,6 +22,30 @@ constexpr auto kNightTheme = ":/gui/claugram-night.tdesktop-theme";
 constexpr auto kDayTheme = ":/gui/claugram-day.tdesktop-theme";
 constexpr auto kUpstreamNightTheme = ":/gui/night.tdesktop-theme";
 constexpr auto kUpstreamDayTheme = ":/gui/day-blue.tdesktop-theme";
+
+[[nodiscard]] bool IsBrandTheme(const QString &path) {
+	return path.startsWith(u":/gui/claugram-"_q);
+}
+
+// Upstream defaults the night tile flag to true (window_theme.h): its night
+// wallpaper is a 1x1 pixel, so tiling it is just a flat colour. That flag is
+// persisted for every profile and restored over the theme's own "not tiled"
+// in initialRead(), and a day/night toggle never corrects it. Our wallpapers
+// are full-size gradients, which tiling turns into a grid of squares. Only
+// our own theme wallpaper is touched; any wallpaper the user picked keeps
+// whatever tiling they chose.
+void FitBrandWallpaper() {
+	if (!BrandColorsEnabled()) {
+		return;
+	}
+	const auto background = Window::Theme::Background();
+	if (!background->tile()
+		|| !Data::IsThemeWallPaper(background->paper())
+		|| !IsBrandTheme(background->themeObject().pathAbsolute)) {
+		return;
+	}
+	background->setTile(false);
+}
 
 } // namespace
 
@@ -84,6 +109,31 @@ void ApplyBrandSchemes(
 }
 
 void EnsureBrandThemes() {
+	// Tile reconciliation must run on every path below, including the early
+	// returns - a profile already on our theme is exactly the one whose
+	// persisted tile flag is wrong.
+	const auto guard = gsl::finally([] { FitBrandWallpaper(); });
+
+	// Theme application after startup (day/night toggle, picking a card in
+	// Settings) ends in ApplyingTheme, then usually a New from re-reading the
+	// stored background, which re-applies the stale flag. Changed is what the
+	// manual "Tile background" checkbox fires, so it is deliberately ignored:
+	// a user who tiles our wallpaper by hand keeps it until the next theme
+	// application. setTile itself fires Changed, so this cannot loop.
+	static auto lifetime = rpl::lifetime();
+	static auto subscribed = false;
+	if (!subscribed) {
+		subscribed = true;
+		using Type = Window::Theme::BackgroundUpdate::Type;
+		Window::Theme::Background()->updates(
+		) | rpl::filter([](const Window::Theme::BackgroundUpdate &update) {
+			return (update.type == Type::New)
+				|| (update.type == Type::ApplyingTheme);
+		}) | rpl::on_next([] {
+			FitBrandWallpaper();
+		}, lifetime);
+	}
+
 	// InitialLoadTheme restores whatever theme is cached in tdata, and that
 	// wins over the default path our hooks provide. A profile that ever ran
 	// stock Telegram (or an older build) therefore keeps its embedded theme
@@ -92,7 +142,7 @@ void EnsureBrandThemes() {
 	const auto current =
 		Window::Theme::Background()->themeObject().pathAbsolute;
 	const auto night = Window::Theme::IsNightMode();
-	const auto isOurs = current.startsWith(u":/gui/claugram-"_q);
+	const auto isOurs = IsBrandTheme(current);
 
 	if (BrandColorsEnabled()) {
 		const auto ours = night

@@ -38,6 +38,9 @@ void ApplyBrandSchemes(std::vector<Window::Theme::EmbeddedScheme> &schemes);
 // theme. This replaces an upstream embedded theme (or the empty compiled
 // default) with the matching ClauGram one when the option is on, and undoes it
 // when off - never touching a theme the user loaded from a file.
+// It also keeps our full-size gradient wallpapers from being tiled: upstream
+// persists a night "tile" flag meant for its 1x1 night wallpaper. That check
+// runs now and again after every later theme application.
 void EnsureBrandThemes();
 
 } // namespace ClauGram

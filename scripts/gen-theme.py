@@ -389,7 +389,7 @@ PROFILES = {
         # A JPEG replaces the 1x1 PNG; build() swaps the zip member by name.
         "background": {
             "name": "background.jpg",
-            "size": 512,
+            "size": 1600,
             "corners": ("1c2f28", "262242", "33202e", "201f26"),
         },
     },
@@ -403,7 +403,7 @@ PROFILES = {
         # kept desaturated so message text stays comfortable to read.
         "background": {
             "name": "background.jpg",
-            "size": 512,
+            "size": 1600,
             "corners": ("c6ebd9", "d2c8f5", "f5cfe8", "d9e9df"),
         },
     },
@@ -459,27 +459,40 @@ def transform_line(line, explicit):
 
 
 def make_gradient(spec):
-    """Bilinear four-corner gradient, the shape Telegram wallpapers use."""
+    """Bilinear four-corner gradient, the shape Telegram wallpapers use.
+
+    Computed in floating point and quantised once, with a 4x4 ordered
+    (Bayer) dither: the dark corners differ by only a few levels per
+    channel, so plain rounding leaves visible bands once the image is
+    stretched across a large window. The dither is deterministic, so
+    regenerating produces identical bytes.
+    """
+    import numpy as np
+
     size = spec["size"]
-    corners = [
-        tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) for c in spec["corners"]
-    ]
+    corners = np.array([
+        [int(c[i:i + 2], 16) for i in (0, 2, 4)] for c in spec["corners"]
+    ], dtype=np.float64)
     top_left, top_right, bottom_left, bottom_right = corners
 
-    def mix(a, b, t):
-        return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+    t = np.linspace(0.0, 1.0, size)
+    fy = t[:, None, None]
+    fx = t[None, :, None]
+    left = top_left + (bottom_left - top_left) * fy
+    right = top_right + (bottom_right - top_right) * fy
+    rgb = left + (right - left) * fx
 
-    image = Image.new("RGB", (size, size))
-    pixels = image.load()
-    last = size - 1
-    for y in range(size):
-        fy = y / last
-        left = mix(top_left, bottom_left, fy)
-        right = mix(top_right, bottom_right, fy)
-        for x in range(size):
-            pixels[x, y] = mix(left, right, x / last)
+    bayer = np.array([[0, 8, 2, 10],
+                      [12, 4, 14, 6],
+                      [3, 11, 1, 9],
+                      [15, 7, 13, 5]], dtype=np.float64)
+    threshold = (bayer + 0.5) / 16.0 - 0.5
+    tile = np.tile(threshold, (size // 4 + 1, size // 4 + 1))[:size, :size]
+    rgb = np.floor(rgb + 0.5 + tile[:, :, None])
+
+    image = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
     buffer = io.BytesIO()
-    image.save(buffer, "JPEG", quality=92, optimize=True)
+    image.save(buffer, "JPEG", quality=92, optimize=True, subsampling=0)
     return buffer.getvalue()
 
 
