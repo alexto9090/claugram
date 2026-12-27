@@ -27,6 +27,13 @@ set GIT_HTTP_LOW_SPEED_LIMIT=1000
 set GIT_HTTP_LOW_SPEED_TIME=60
 set GIT_TERMINAL_PROMPT=0
 
+REM PowerShell 7 puts its own module paths into PSModulePath, and Windows
+REM PowerShell 5.1 - which prepare.py calls as "powershell" - then loads the
+REM incompatible 7.x Microsoft.PowerShell.Utility and loses Get-FileHash. The
+REM opus stage verifies its download with that cmdlet and fails. Clearing the
+REM variable makes 5.1 fall back to its built-in default module paths.
+set "PSModulePath="
+
 echo [ClauGram] Platform=%Platform%
 echo [ClauGram] BuildPath=%BUILD_PATH%
 echo [ClauGram] prepare start %DATE% %TIME%
