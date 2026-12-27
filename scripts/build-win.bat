@@ -67,7 +67,7 @@ REM DESKTOP_APP_DISABLE_AUTOUPDATE is already ON by default for builds from
 REM source (upstream only enables the updater for its own special targets), but
 REM it is passed explicitly so a change in that default cannot silently ship an
 REM updater that verifies packages against Telegram's signing key.
-call ".\configure.bat" x64 qt6 ^
+call ".\configure.bat" x64 ^
   -D TDESKTOP_API_ID=%API_ID% ^
   -D TDESKTOP_API_HASH=%API_HASH% ^
   -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON
