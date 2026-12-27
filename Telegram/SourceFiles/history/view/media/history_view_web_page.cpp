@@ -9,12 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/unixtime.h"
 #include "core/application.h"
-#include "countries/countries_instance.h"
-#include "base/qt/qt_key_modifiers.h"
-#include "window/window_session_controller.h"
-#include "iv/iv_instance.h"
 #include "core/click_handler_types.h"
 #include "core/ui_integration.h"
+#include "countries/countries_instance.h"
 #include "data/components/sponsored_messages.h"
 #include "data/data_file_click_handler.h"
 #include "data/data_photo_media.h"
@@ -27,20 +24,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_message.h"
 #include "history/view/history_view_reply.h"
 #include "history/view/history_view_sponsored_click_handler.h"
+#include "history/view/history_view_visit_actions.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
+#include "iv/iv_instance.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_sponsored.h"
 #include "ui/chat/chat_style.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
-#include "ui/power_saving.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
+#include "ui/painter.h"
+#include "ui/power_saving.h"
+#include "ui/rect.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
 
 namespace HistoryView {
@@ -86,7 +87,7 @@ constexpr auto kLogEntryPreviewLines = 2;
 			result.push_back(std::make_unique<Data::MediaPhoto>(
 				parent,
 				*photo,
-				spoiler));
+				Data::MediaPhoto::Args{ .spoiler = spoiler }));
 		} else {
 			return {};
 		}
@@ -105,7 +106,11 @@ constexpr auto kLogEntryPreviewLines = 2;
 		if (const auto controller = my.sessionWindow.get()) {
 			if (const auto iv = webpage->iv.get()) {
 				const auto hash = ExtractHash(webpage, text);
-				Core::App().iv().show(controller, iv, hash);
+				Core::App().iv().show(
+					controller,
+					iv,
+					hash,
+					VisitIvShownCallback(context.other));
 				return;
 			} else {
 				HiddenUrlClickHandler::Open(webpage->url, context.other);
@@ -191,8 +196,6 @@ constexpr auto kLogEntryPreviewLines = 2;
 		? tr::lng_view_button_voice_chat_channel(tr::now)
 		: (type == WebPageType::ConferenceCall)
 		? tr::lng_view_button_call(tr::now)
-		: (type == WebPageType::Bot)
-		? tr::lng_view_button_bot(tr::now)
 		: (type == WebPageType::User)
 		? tr::lng_view_button_user(tr::now)
 		: (type == WebPageType::BotApp)
@@ -209,6 +212,8 @@ constexpr auto kLogEntryPreviewLines = 2;
 		? tr::lng_view_button_collection(tr::now)
 		: (type == WebPageType::NewBot)
 		? tr::lng_view_button_newbot(tr::now)
+		: (type == WebPageType::BotInvite)
+		? tr::lng_view_button_botinvite(tr::now)
 		: (type == WebPageType::Auction)
 		? ((page->auction
 			&& page->auction->endDate
@@ -239,7 +244,6 @@ constexpr auto kLogEntryPreviewLines = 2;
 		|| (type == WebPageType::ChannelBoost)
 		|| (type == WebPageType::ChannelWithRequest)
 		|| (type == WebPageType::Giftcode)
-		// || (type == WebPageType::Bot)
 		|| (type == WebPageType::User)
 		|| (type == WebPageType::VoiceChat)
 		|| (type == WebPageType::Livestream)
@@ -258,7 +262,8 @@ constexpr auto kLogEntryPreviewLines = 2;
 		|| (type == WebPageType::GiftCollection)
 		|| (type == WebPageType::ComposeAiTone)
 		|| (type == WebPageType::Auction)
-		|| (type == WebPageType::NewBot);
+		|| (type == WebPageType::NewBot)
+		|| (type == WebPageType::BotInvite);
 }
 
 } // namespace
@@ -415,8 +420,9 @@ QSize WebPage::countOptimalSize() {
 		|| (sponsored && !sponsored->hasMedia && _data->photo));
 
 	// Detect _openButtonWidth before counting paddings.
+	const auto mediaEditor = (_parent->context() == Context::MediaEditor);
 	_openButton = Ui::Text::String();
-	if (HasButton(_data)) {
+	if (!mediaEditor && HasButton(_data)) {
 		const auto context = Core::TextContext({
 			.session = &_data->session(),
 			.customEmojiLoopLimit = 1,
@@ -426,7 +432,9 @@ QSize WebPage::countOptimalSize() {
 			PageToPhrase(_data),
 			kMarkupTextOptions,
 			context);
-	} else if (sponsored && !sponsored->buttonText.isEmpty()) {
+	} else if (!mediaEditor
+		&& sponsored
+		&& !sponsored->buttonText.isEmpty()) {
 		auto phrase = TextWithEntities{ tr::upper(sponsored->buttonText) };
 		if (!sponsored->isLinkInternal) {
 			phrase.append(st::historyExternalLinkIcon);
@@ -690,7 +698,7 @@ QSize WebPage::countOptimalSize() {
 	const auto articleMinHeight = siteNameHeight
 		+ titleMinHeight
 		+ descriptionMinHeight;
-	const auto articlePhotoMaxWidth = _asArticle
+	const auto articlePhotoMaxWidth = asArticle()
 		? (st::webPagePhotoDelta
 			+ std::max(
 				ArticleThumbWidth(_data->photo, articleMinHeight),
@@ -739,7 +747,9 @@ QSize WebPage::countOptimalSize() {
 		accumulate_max(maxWidth, maxMediaWidth);
 		minHeight += _attach->minHeight() - rect::m::sum::v(bubble);
 	}
-	if (_data->type == WebPageType::Video && _data->duration) {
+	if (_data->type == WebPageType::Video
+		&& _data->duration
+		&& !mediaEditor) {
 		_duration = Ui::FormatDurationText(_data->duration);
 		_durationWidth = st::msgDateFont->width(_duration);
 	}
@@ -970,7 +980,7 @@ void WebPage::unloadHeavyPart() {
 	}
 }
 
-void WebPage::draw(Painter &p, const PaintContext &context) const {
+void WebPage::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < rect::m::sum::h(st::msgPadding) + 1) {
 		return;
 	}
@@ -1053,7 +1063,9 @@ void WebPage::draw(Painter &p, const PaintContext &context) const {
 				*backgroundEmojiCache,
 				backgroundEmojiData->firstGiftFrame);
 		}
-	} else if (factcheck && factcheck->expandable) {
+	} else if (factcheck
+		&& factcheck->expandable
+		&& (_parent->context() != Context::MediaEditor)) {
 		const auto &icon = factcheck->expanded ? _st.collapse : _st.expand;
 		const auto &position = factcheck->expanded
 			? _st.collapsePosition
@@ -1099,7 +1111,7 @@ void WebPage::draw(Painter &p, const PaintContext &context) const {
 		ensurePhotoMediaCreated();
 
 		auto pix = QPixmap();
-		const auto pw = qMax(_pixw, lineHeight);
+		const auto pw = std::max(_pixw, lineHeight);
 		const auto ph = _pixh;
 		auto pixw = _pixw;
 		auto pixh = ArticleThumbHeight(_photoMedia.get(), _pixw);
@@ -1126,7 +1138,12 @@ void WebPage::draw(Painter &p, const PaintContext &context) const {
 		} else if (const auto blurred = _photoMedia->thumbnailInline()) {
 			pix = blurred->pixSingle(size, args.blurred());
 		}
-		p.drawPixmapLeft(inner.left() + paintw - pw, tshift, width(), pix);
+		Ui::DrawPixmapLeft(
+			p,
+			inner.left() + paintw - pw,
+			tshift,
+			width(),
+			pix);
 		if (context.selected()) {
 			const auto st = context.st;
 			Ui::FillRoundRect(
@@ -1173,28 +1190,29 @@ void WebPage::draw(Painter &p, const PaintContext &context) const {
 	}
 	if (_siteNameLines) {
 		p.setPen(cache->icon);
-		p.setTextPalette(useColorCollectible
+		const auto &titlePalette = useColorCollectible
 			? st->collectibleTextPalette(selected, colorCollectible)
 			: useColorIndex
 			? st->coloredTextPalette(selected, colorIndex)
-			: stm->semiboldPalette);
+			: stm->semiboldPalette;
 
 		const auto endskip = _siteName.hasSkipBlock()
 			? _parent->skipBlockWidth()
 			: 0;
-		_siteName.drawLeftElided(
+		_siteName.draw(
 			p,
-			inner.left(),
-			tshift,
-			paintw,
-			width(),
-			_siteNameLines,
-			style::al_left,
-			0,
-			-1,
-			endskip,
-			false,
-			context.selection);
+			{
+				.position = style::rtlpoint(
+					inner.left(),
+					tshift,
+					width() - paintw),
+				.availableWidth = paintw,
+				.palette = &titlePalette,
+				.paused = context.paused,
+				.selection = context.selection,
+				.elisionLines = _siteNameLines,
+				.elisionRemoveFromEnd = endskip,
+			});
 		const auto hint = hintData();
 		if (hint && (paintw > hint->widthBefore + hint->size.width())) {
 			auto color = cache->icon;
@@ -1231,8 +1249,6 @@ void WebPage::draw(Painter &p, const PaintContext &context) const {
 			p.drawText(rect, hint->text, style::al_center);
 		}
 		tshift += lineHeight;
-
-		p.setTextPalette(stm->textPalette);
 	}
 	p.setPen(stm->historyTextFg);
 	if (_titleLines) {
@@ -1242,19 +1258,22 @@ void WebPage::draw(Painter &p, const PaintContext &context) const {
 		const auto titleWidth = sponsored
 			? (paintw - (_pixh ? (_pixh + st::webPagePhotoDelta) : 0))
 			: paintw;
-		_title.drawLeftElided(
+		_title.draw(
 			p,
-			inner.left(),
-			tshift,
-			titleWidth,
-			width(),
-			_titleLines,
-			style::al_left,
-			0,
-			-1,
-			endskip,
-			false,
-			toTitleSelection(context.selection));
+			{
+				.position = style::rtlpoint(
+					inner.left(),
+					tshift,
+					width() - titleWidth),
+				.availableWidth = titleWidth,
+				.palette = _siteNameLines
+					? &stm->textPalette
+					: context.textPalette.get(),
+				.paused = context.paused,
+				.selection = toTitleSelection(context.selection),
+				.elisionLines = int(_titleLines),
+				.elisionRemoveFromEnd = endskip,
+			});
 		tshift += _titleLines * lineHeight;
 	}
 	if (_descriptionLines) {
@@ -1265,7 +1284,7 @@ void WebPage::draw(Painter &p, const PaintContext &context) const {
 		const auto descriptionWidth = previewGeometry
 			? inner.width()
 			: paintw;
-		_parent->prepareCustomEmojiPaint(p, context, _description);
+		_parent->prepareCustomEmojiPaint(_description);
 		_description.draw(p, {
 			.position = { inner.left(), tshift },
 			.outerWidth = width(),
@@ -1336,7 +1355,8 @@ void WebPage::draw(Painter &p, const PaintContext &context) const {
 			&& _collage.empty()
 			&& _data->photo
 			&& !_data->document) {
-			if (_attach->isReadyForOpen()) {
+			if (_attach->isReadyForOpen()
+				&& (_parent->context() != Context::MediaEditor)) {
 				if (_data->siteName == u"YouTube"_q) {
 					st->youtubeIcon().paint(
 						p,
@@ -1374,7 +1394,8 @@ void WebPage::draw(Painter &p, const PaintContext &context) const {
 
 				p.setFont(st::msgDateFont);
 				p.setPen(st->msgDateImgFg());
-				p.drawTextLeft(
+				Ui::DrawTextLeft(
+					p,
 					dateX + st::msgDateImgPadding.x(),
 					dateY + st::msgDateImgPadding.y(),
 					pixwidth,
@@ -1387,7 +1408,8 @@ void WebPage::draw(Painter &p, const PaintContext &context) const {
 		if (!attachAdditionalInfoText.isEmpty()) {
 			p.setFont(st::msgDateFont);
 			p.setPen(stm->msgDateFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				st::msgPadding.left(),
 				outer.y() + outer.height() + st::mediaInBubbleSkip,
 				width(),
@@ -1431,7 +1453,9 @@ WebPage::FactcheckData *WebPage::factcheckData() const {
 }
 
 WebPage::HintData *WebPage::hintData() const {
-	if (const auto sponsored = sponsoredData()) {
+	if (_parent->context() == Context::MediaEditor) {
+		return nullptr;
+	} else if (const auto sponsored = sponsoredData()) {
 		return sponsored->hint.link ? &sponsored->hint : nullptr;
 	} else if (const auto factcheck = factcheckData()) {
 		return factcheck->hint.link ? &factcheck->hint : nullptr;
@@ -1776,7 +1800,9 @@ bool WebPage::toggleSelectionByHandlerClick(const ClickHandlerPtr &p) const {
 	return _attach && _attach->toggleSelectionByHandlerClick(p);
 }
 
-bool WebPage::allowTextSelectionByHandler(const ClickHandlerPtr &p) const {
+bool WebPage::allowTextSelectionByHandler(
+		const ClickHandlerPtr &p,
+		bool fromTouch) const {
 	return (p == _openl);
 }
 

@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "api/api_common.h"
+#include "base/weak_ptr.h"
 #include "ui/text/text_entity.h"
 
 namespace Api {
@@ -15,13 +16,23 @@ enum class SendProgressType;
 struct SendAction;
 } // namespace Api
 
+namespace Media::Encode {
+struct VideoSource;
+} // namespace Media::Encode
+
 namespace Data {
 class GroupCall;
 } // namespace Data
 
 class History;
 
+namespace HistoryView {
+class Element;
+} // namespace HistoryView
+
 namespace HistoryView::Controls {
+
+class ListenWrap;
 
 extern const char kOptionMacCmdReplyImmediately[];
 
@@ -30,6 +41,8 @@ struct MessageToEdit {
 	Api::SendOptions options;
 	TextWithTags textWithTags;
 	bool spoilered = false;
+	Api::VideoCoverEdit videoCover;
+	std::shared_ptr<Api::AlbumOrder> albumOrder;
 };
 struct VoiceToSend {
 	QByteArray bytes;
@@ -37,6 +50,9 @@ struct VoiceToSend {
 	crl::time duration = 0;
 	Api::SendOptions options;
 	bool video = false;
+	std::shared_ptr<::Media::Encode::VideoSource> videoSource;
+	Fn<bool()> outdated;
+	base::weak_ptr<ListenWrap> preview;
 };
 struct SendActionUpdate {
 	Api::SendProgressType type = Api::SendProgressType();
@@ -74,10 +90,12 @@ struct WriteRestriction {
 
 struct SetHistoryArgs {
 	required<History*> history;
+	Fn<Element*(const HistoryItem*)> lookupView;
 	std::shared_ptr<Data::GroupCall> videoStream;
 	MsgId topicRootId = 0;
 	PeerId monoforumPeerId = 0;
 	Fn<bool()> showSlowmodeError;
+	Fn<bool()> showScheduleSendError;
 	Fn<Api::SendAction()> sendActionFactory;
 	Fn<void(TextWithEntities, Api::SendOptions, Fn<void()>)> sendWithText;
 	rpl::producer<int> slowmodeSecondsLeft;
@@ -85,6 +103,7 @@ struct SetHistoryArgs {
 	rpl::producer<bool> liked;
 	rpl::producer<int> minStarsCount;
 	rpl::producer<WriteRestriction> writeRestriction;
+	rpl::producer<bool> canSendTexts;
 };
 
 struct ReplyNextRequest {

@@ -7,15 +7,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_editing.h"
 
-#include "apiwrap.h"
+#include "api/api_album_order.h"
 #include "api/api_media.h"
 #include "api/api_text_entities.h"
+#include "apiwrap.h"
 #include "base/random.h"
+#include "boxes/abstract_box.h" // Ui::show().
 #include "core/application.h"
-#include "ui/boxes/confirm_box.h"
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/scheduled_messages.h"
-#include "data/data_file_origin.h"
+#include "data/components/welcome_messages.h"
 #include "data/data_histories.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
@@ -30,7 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_response.h"
-#include "boxes/abstract_box.h" // Ui::show().
+#include "ui/boxes/confirm_box.h"
 
 namespace Api {
 namespace {
@@ -94,14 +95,6 @@ constexpr auto ErrorWithoutId
 			: emptyFlag);
 }
 
-[[nodiscard]] MsgId EditMessageRequestId(not_null<HistoryItem*> item) {
-	return item->isScheduled()
-		? item->history()->session().scheduledMessages().lookupId(item)
-		: item->isBusinessShortcut()
-		? item->history()->session().data().shortcutMessages().lookupId(item)
-		: item->id;
-}
-
 template <typename DoneCallback, typename FailCallback>
 mtpRequestId SuggestMessage(
 		not_null<HistoryItem*> item,
@@ -120,6 +113,7 @@ mtpRequestId SuggestMessage(
 		? item->savedSublist()
 		: (Data::Thread*)item->history();
 	auto action = SendAction(thread, options);
+	action.options.skipComposerCleanup = true;
 	action.replyTo = FullReplyTo{
 		.messageId = item->fullId(),
 		.monoforumPeerId = (item->history()->amMonoforumAdmin()
@@ -299,7 +293,8 @@ mtpRequestId EditMessage(
 		SendOptions options,
 		DoneCallback &&done,
 		FailCallback &&fail,
-		std::optional<MTPInputMedia> inputMedia = std::nullopt) {
+		std::optional<MTPInputMedia> inputMedia = std::nullopt,
+		bool editCaption = true) {
 	if (item->computeSuggestionActions()
 		== SuggestionActions::AcceptAndDecline) {
 		return SuggestMessageOrMedia(
@@ -331,7 +326,7 @@ mtpRequestId EditMessage(
 		sentEntities,
 		webpage,
 		options,
-		(!text.isEmpty() || media),
+		(editCaption && (!text.isEmpty() || media)),
 		((media && inputMedia.has_value())
 			|| (!webpage.removed && !webpage.url.isEmpty())),
 		false);
@@ -406,21 +401,28 @@ void EditMessageWithUploadedMedia(
 		not_null<HistoryItem*> item,
 		SendOptions options,
 		MTPInputMedia media) {
+	const auto session = &item->history()->session();
+	const auto peer = item->history()->peer;
+	const auto itemId = item->fullId();
 	const auto done = [=](Fn<void()> applyUpdates) {
-		if (item) {
+		if (const auto item = session->data().message(itemId)) {
 			item->removeFromSharedMediaIndex();
 			item->clearSavedMedia();
+			item->addToSharedMediaIndex();
 			item->setIsLocalUpdateMedia(true);
-			applyUpdates();
+		}
+		applyUpdates();
+		if (const auto item = session->data().message(itemId)) {
 			item->setIsLocalUpdateMedia(false);
 		}
 	};
 	const auto fail = [=](const QString &error) {
-		const auto session = &item->history()->session();
 		const auto notModified = (error == u"MESSAGE_NOT_MODIFIED"_q);
 		const auto mediaInvalid = (error == u"MEDIA_NEW_INVALID"_q);
 		if (notModified || mediaInvalid) {
-			item->returnSavedMedia();
+			if (const auto item = session->data().message(itemId)) {
+				item->returnSavedMedia();
+			}
 			session->data().sendHistoryChangeNotifications();
 			if (mediaInvalid) {
 				Ui::show(
@@ -428,7 +430,7 @@ void EditMessageWithUploadedMedia(
 					Ui::LayerOption::KeepOther);
 			}
 		} else {
-			session->api().sendMessageFail(error, item->history()->peer);
+			session->api().sendMessageFail(error, peer);
 		}
 	};
 
@@ -436,6 +438,14 @@ void EditMessageWithUploadedMedia(
 }
 
 } // namespace
+
+MsgId EditMessageRequestId(not_null<HistoryItem*> item) {
+	return item->isScheduled()
+		? item->history()->session().scheduledMessages().lookupId(item)
+		: item->isBusinessShortcut()
+		? item->history()->session().data().shortcutMessages().lookupId(item)
+		: item->id;
+}
 
 void RescheduleMessage(
 		not_null<HistoryItem*> item,
@@ -525,6 +535,28 @@ mtpRequestId EditCaption(
 		fail);
 }
 
+mtpRequestId EditAlbumMedia(
+		not_null<HistoryItem*> item,
+		const TextWithEntities *caption,
+		SendOptions options,
+		MTPInputMedia media,
+		Fn<void()> done,
+		Fn<void(const QString &)> fail) {
+	const auto applyDone = [=](Fn<void()> apply) {
+		apply();
+		done();
+	};
+	return EditMessage(
+		item,
+		caption ? *caption : tr::marked(),
+		{},
+		options,
+		applyDone,
+		fail,
+		std::move(media),
+		caption != nullptr);
+}
+
 mtpRequestId EditTextMessage(
 		not_null<HistoryItem*> item,
 		const TextWithEntities &caption,
@@ -532,75 +564,158 @@ mtpRequestId EditTextMessage(
 		SendOptions options,
 		Fn<void(mtpRequestId requestId)> done,
 		Fn<void(const QString &error, mtpRequestId requestId)> fail,
-		bool spoilered) {
+		bool spoilered,
+		VideoCoverEdit videoCover,
+		std::shared_ptr<AlbumOrder> albumOrder) {
+	if (albumOrder && albumOrder->changed()) {
+		return ApplyAlbumOrder(
+			item,
+			caption,
+			options,
+			spoilered,
+			videoCover,
+			albumOrder,
+			done,
+			fail);
+	}
+	if (item->isWelcomeTemplate()) {
+		const auto history = item->history();
+		auto &welcome = history->session().welcomeMessages();
+		welcome.edit(
+			history,
+			welcome.lookupId(item),
+			caption,
+			[=] {
+				if (done) {
+					done(0);
+				}
+			},
+			[=](const QString &error) {
+				if (fail) {
+					fail(error, 0);
+				}
+			});
+		return 0;
+	}
 	const auto media = item->media();
-	if (media
+	const auto spoilerChanged = media
 		&& HistoryView::MediaEditManager::CanBeSpoilered(item)
-		&& spoilered != media->hasSpoiler()) {
+		&& (spoilered != media->hasSpoiler());
+	const auto coverChanged = media
+		&& media->document()
+		&& (videoCover.photo
+			? (videoCover.photo != media->videoCover())
+			: (videoCover.cleared && media->videoCover() != nullptr));
+	if (spoilerChanged || coverChanged) {
 		auto takeInputMedia = Fn<std::optional<MTPInputMedia>()>(nullptr);
 		auto takeFileReference = Fn<QByteArray()>(nullptr);
+		auto refreshCover = Fn<void(Fn<void(PhotoData*)>)>(nullptr);
+		const auto ttlSeconds = media->ttlSeconds();
 		if (const auto photo = media->photo()) {
 			using Flag = MTPDinputMediaPhoto::Flag;
 			const auto flags = Flag()
-				| (media->ttlSeconds() ? Flag::f_ttl_seconds : Flag())
+				| (ttlSeconds ? Flag::f_ttl_seconds : Flag())
 				| (spoilered ? Flag::f_spoiler : Flag());
 			takeInputMedia = [=] {
 				return MTP_inputMediaPhoto(
 					MTP_flags(flags),
 					photo->mtpInput(),
-					MTP_int(media->ttlSeconds()),
+					MTP_int(ttlSeconds),
 					MTPInputDocument()); // video
 			};
 			takeFileReference = [=] { return photo->fileReference(); };
 		} else if (const auto document = media->document()) {
 			using Flag = MTPDinputMediaDocument::Flag;
-			const auto videoCover = media->videoCover();
+			const auto cover = std::make_shared<PhotoData*>(videoCover.photo
+				? videoCover.photo
+				: videoCover.cleared
+				? nullptr
+				: media->videoCover());
 			const auto videoTimestamp = media->videoTimestamp();
 			const auto flags = Flag()
-				| (media->ttlSeconds() ? Flag::f_ttl_seconds : Flag())
+				| (ttlSeconds ? Flag::f_ttl_seconds : Flag())
 				| (spoilered ? Flag::f_spoiler : Flag())
 				| (videoTimestamp ? Flag::f_video_timestamp : Flag())
-				| (videoCover ? Flag::f_video_cover : Flag());
+				| (*cover ? Flag::f_video_cover : Flag());
 			takeInputMedia = [=] {
 				return MTP_inputMediaDocument(
 					MTP_flags(flags),
 					document->mtpInput(),
-					(videoCover
-						? videoCover->mtpInput()
+					(*cover
+						? (*cover)->mtpInput()
 						: MTPInputPhoto()),
-					MTP_int(media->ttlSeconds()),
 					MTP_int(videoTimestamp),
+					MTP_int(ttlSeconds),
 					MTPstring()); // query
 			};
-			takeFileReference = [=] { return document->fileReference(); };
+			takeFileReference = [=] {
+				return document->fileReference()
+					+ (*cover ? (*cover)->fileReference() : QByteArray());
+			};
+			if (videoCover.photo && videoCover.refresh) {
+				const auto refresh = videoCover.refresh;
+				refreshCover = [=](Fn<void(PhotoData*)> refreshed) {
+					refresh([=](PhotoData *fresh) {
+						if (fresh) {
+							*cover = fresh;
+						}
+						refreshed(fresh);
+					});
+				};
+			}
 		}
 
 		const auto usedFileReference = takeFileReference
 			? takeFileReference()
 			: QByteArray();
+		const auto coverRefreshed = std::make_shared<bool>(false);
 		const auto origin = item->fullId();
-		const auto api = &item->history()->session().api();
+		const auto session = &item->history()->session();
+		const auto api = &session->api();
 		const auto performRequest = [=](
 				const auto &repeatRequest,
 				mtpRequestId originalRequestId) -> mtpRequestId {
+			const auto item = session->data().message(origin);
+			if (!item) {
+				if (fail) {
+					fail(u"MESSAGE_ID_INVALID"_q, originalRequestId);
+				}
+				return originalRequestId;
+			}
 			const auto handleReference = [=](
 					const QString &error,
 					mtpRequestId requestId) {
-				if (error.startsWith(u"FILE_REFERENCE_"_q)) {
+				const auto operationId = originalRequestId
+					? originalRequestId
+					: requestId;
+				if (!error.startsWith(u"FILE_REFERENCE_"_q)) {
+					fail(error, operationId);
+					return;
+				}
+				const auto retryOrFail = [=] {
+					if (takeFileReference
+						&& (takeFileReference() != usedFileReference)) {
+						repeatRequest(repeatRequest, operationId);
+					} else {
+						fail(error, operationId);
+					}
+				};
+				const auto refreshOrigin = [=] {
 					api->refreshFileReference(origin, [=](const auto &) {
-						if (takeFileReference &&
-							(takeFileReference() != usedFileReference)) {
-							repeatRequest(
-								repeatRequest,
-								originalRequestId
-									? originalRequestId
-									: requestId);
+						retryOrFail();
+					});
+				};
+				if (refreshCover && !*coverRefreshed) {
+					*coverRefreshed = true;
+					refreshCover([=](PhotoData *fresh) {
+						if (fresh) {
+							retryOrFail();
 						} else {
-							fail(error, requestId);
+							refreshOrigin();
 						}
 					});
 				} else {
-					fail(error, requestId);
+					refreshOrigin();
 				}
 			};
 			const auto callback = [=](
@@ -642,6 +757,25 @@ mtpRequestId EditRichMessage(
 		SendOptions options,
 		Fn<void(mtpRequestId requestId)> done,
 		Fn<void(const QString &error, mtpRequestId requestId)> fail) {
+	if (item->isWelcomeTemplate()) {
+		const auto history = item->history();
+		auto &welcome = history->session().welcomeMessages();
+		welcome.editRich(
+			history,
+			welcome.lookupId(item),
+			std::move(richMessage),
+			[=] {
+				if (done) {
+					done(0);
+				}
+			},
+			[=](const QString &error) {
+				if (fail) {
+					fail(error, 0);
+				}
+			});
+		return 0;
+	}
 	const auto session = &item->history()->session();
 	const auto api = &session->api();
 	const auto sentEntities = MTPVector<MTPMessageEntity>();
@@ -659,7 +793,10 @@ mtpRequestId EditRichMessage(
 			const auto &repeatRequest,
 			mtpRequestId originalRequestId,
 			bool refreshed) -> mtpRequestId {
-		const auto current = richMessage ? richMessage() : std::nullopt;
+		const auto item = session->data().message(origin);
+		const auto current = (item && richMessage)
+			? richMessage()
+			: std::nullopt;
 		const auto requestId = originalRequestId ? originalRequestId : 0;
 		if (!current) {
 			if (fail) {

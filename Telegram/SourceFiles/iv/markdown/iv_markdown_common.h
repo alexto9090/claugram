@@ -21,6 +21,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text.h"
 #include "webview/webview_common.h"
 
+class QFileInfo;
+
 namespace Ui {
 class DynamicImage;
 class Show;
@@ -84,6 +86,7 @@ public:
 	virtual ~ChannelRuntime() = default;
 
 	[[nodiscard]] virtual bool joinVisible() const = 0;
+	[[nodiscard]] virtual QString joinText() const = 0;
 	virtual void open(Qt::MouseButton button) const = 0;
 	virtual void join(Qt::MouseButton button) const = 0;
 };
@@ -106,7 +109,7 @@ struct PreparedPlaceholderBlockId {
 
 struct PreparedPhotoBlockData;
 struct PreparedVideoBlockData;
-struct PreparedAudioBlockData;
+struct PreparedDocumentBlockData;
 struct PreparedMapBlockData;
 struct PreparedGroupedMediaBlockData;
 
@@ -122,8 +125,8 @@ public:
 		const PreparedVideoBlockData &prepared) const {
 		return nullptr;
 	}
-	[[nodiscard]] virtual std::shared_ptr<MediaBlock> createAudio(
-		const PreparedAudioBlockData &prepared) const {
+	[[nodiscard]] virtual std::shared_ptr<MediaBlock> createDocument(
+		const PreparedDocumentBlockData &prepared) const {
 		return nullptr;
 	}
 	[[nodiscard]] virtual std::shared_ptr<MediaBlock> createMap(
@@ -220,6 +223,7 @@ enum class MediaActivationKind {
 	Document,
 	OpenChannel,
 	JoinChannel,
+	UnsupportedBlock,
 };
 
 struct EmbedRequest {
@@ -276,6 +280,8 @@ struct OpenOptions {
 struct ParseOptions {
 	QString sourceName;
 };
+
+[[nodiscard]] bool IsReadableLocalFile(const QFileInfo &info);
 
 [[nodiscard]] bool LooksLikeMarkdownFile(
 	const QString &fileName,

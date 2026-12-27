@@ -7,54 +7,56 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/emoji_list_widget.h"
 
-#include "window/window_media_preview.h"
 #include "api/api_peer_photo.h"
 #include "apiwrap.h"
 #include "base/unixtime.h"
+#include "boxes/share_box.h"
+#include "boxes/sticker_set_box.h"
+#include "boxes/stickers_box.h"
+#include "chat_helpers/emoji_keywords.h"
+#include "chat_helpers/emoji_list_widget_keyboard.h"
+#include "chat_helpers/stickers_list_footer.h"
+#include "chat_helpers/stickers_list_widget.h"
+#include "core/application.h"
+#include "core/core_settings.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/stickers/data_stickers.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_document.h"
+#include "data/data_emoji_statuses.h"
+#include "data/data_peer_values.h"
+#include "data/data_session.h"
+#include "emoji_suggestions_data.h"
+#include "emoji_suggestions_helper.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "main/main_session_settings.h"
+#include "mainwidget.h"
+#include "menu/menu_emoji_status.h"
+#include "settings/sections/settings_premium.h"
+#include "settings/sections/settings_stickers.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/tabbed_search.h"
+#include "ui/effects/animations.h"
+#include "ui/effects/premium_graphics.h"
+#include "ui/effects/ripple_animation.h"
+#include "ui/text/custom_emoji_instance.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_entity.h"
-#include "ui/effects/animations.h"
+#include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/shadow.h"
-#include "ui/text/custom_emoji_instance.h"
-#include "ui/effects/ripple_animation.h"
-#include "ui/effects/premium_graphics.h"
 #include "ui/emoji_config.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/ui_utility.h"
-#include "ui/cached_round_corners.h"
-#include "boxes/share_box.h"
-#include "boxes/sticker_set_box.h"
-#include "boxes/stickers_box.h"
-#include "lang/lang_keys.h"
-#include "layout/layout_position.h"
-#include "data/data_emoji_statuses.h"
-#include "data/data_session.h"
-#include "data/data_changes.h"
-#include "data/data_channel.h"
-#include "data/data_document.h"
-#include "data/data_file_origin.h"
-#include "data/data_peer_values.h"
-#include "data/stickers/data_stickers.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "chat_helpers/emoji_keywords.h"
-#include "chat_helpers/stickers_list_widget.h"
-#include "chat_helpers/stickers_list_footer.h"
-#include "emoji_suggestions_data.h"
-#include "emoji_suggestions_helper.h"
-#include "main/main_session.h"
-#include "main/main_session_settings.h"
-#include "mainwidget.h"
-#include "core/core_settings.h"
-#include "core/application.h"
-#include "settings/sections/settings_premium.h"
+#include "window/window_media_preview.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
 
@@ -489,7 +491,9 @@ EmojiListWidget::EmojiListWidget(
 	std::move(descriptor.paused))
 , _show(std::move(descriptor.show))
 , _features(descriptor.features)
-, _onlyUnicodeEmoji(descriptor.mode == Mode::PeerTitle)
+, _onlyUnicodeEmoji(descriptor.mode == Mode::PeerTitle
+	|| descriptor.mode == Mode::UnicodeOnly)
+, _focusUnicodeSearch(descriptor.mode == Mode::UnicodeOnly)
 , _mode(_onlyUnicodeEmoji ? Mode::Full : descriptor.mode)
 , _mediaPreviewParent(descriptor.mediaPreviewParent)
 , _mediaPreviewMargins(descriptor.mediaPreviewMargins)
@@ -505,7 +509,8 @@ EmojiListWidget::EmojiListWidget(
 , _freeEffects(std::move(descriptor.freeEffects))
 , _customTextColor(std::move(descriptor.customTextColor))
 , _overBg(st::emojiPanRadius, st().overBg)
-, _markedBg(st::emojiPanRadius, st::stickersEmojiPickerSelectedBg)
+, _markedBg(st::emojiPanRadius, st().markedBg)
+, _keyboardBg(st::emojiPanRadius, st::emojiPanHover)
 , _premiumMark(std::make_unique<StickerPremiumMark>(
 	&session(),
 	st::emojiPremiumLock))
@@ -597,6 +602,7 @@ EmojiListWidget::EmojiListWidget(
 		if (have == want) {
 			return;
 		}
+		clearKeyboardSelection();
 		_searchSets.clear();
 		fillSelectedSearchShortcut();
 		resizeToWidth(width());
@@ -608,8 +614,22 @@ EmojiListWidget::EmojiListWidget(
 		Data::AmPremiumValue(&session()),
 		session().premiumPossibleValue()
 	) | rpl::skip(1) | rpl::on_next([=] {
+		if (_features.allCustomEmojiPremium) {
+			const auto required = !session().premium();
+			for (const auto sets : { &_searchSets, &_searchShortcutSets }) {
+				for (auto &set : *sets) {
+					if (set.premiumRequired != required) {
+						set.premiumRequired = required;
+						set.ripple.reset();
+					}
+				}
+			}
+		}
 		refreshCustom();
 		resizeToWidth(width());
+		if (_features.allCustomEmojiPremium) {
+			updateSelected();
+		}
 	}, lifetime());
 
 	rpl::single(
@@ -650,6 +670,12 @@ void EmojiListWidget::setupSearch() {
 void EmojiListWidget::setSearchRightReserved(int value) {
 	if (_search) {
 		_search->setRightReserved(value);
+	}
+}
+
+void EmojiListWidget::refreshSearchColors() {
+	if (_search) {
+		_search->refreshColors();
 	}
 }
 
@@ -1243,6 +1269,8 @@ bool EmojiListWidget::addSearchShortcut(not_null<Data::StickersSet*> set) {
 		.title = set->title,
 		.list = std::move(list),
 		.canRemove = installed,
+		.premiumRequired = _features.allCustomEmojiPremium
+			&& !session().premium(),
 	});
 	return true;
 }
@@ -1295,6 +1323,8 @@ void EmojiListWidget::fillSelectedSearchShortcut() {
 			set->count),
 		.list = std::move(list),
 		.canRemove = installed,
+		.premiumRequired = _features.allCustomEmojiPremium
+			&& !session().premium(),
 	});
 }
 
@@ -1483,6 +1513,12 @@ void EmojiListWidget::setMarkedCustomIds(base::flat_set<DocumentId> ids) {
 	}
 }
 
+void EmojiListWidget::setMarkedCustomPainter(
+		Fn<void(QPainter&, QRect, DocumentId)> painter) {
+	_markedCustomPainter = std::move(painter);
+	update();
+}
+
 void EmojiListWidget::repaintCustom(uint64 setId) {
 	if (_repaintsScheduled.contains(setId)) {
 		return;
@@ -1560,7 +1596,7 @@ void EmojiListWidget::prepareExpanding() {
 }
 
 void EmojiListWidget::paintExpanding(
-		Painter &p,
+		QPainter &p,
 		QRect clip,
 		int finalBottom,
 		float64 geometryProgress,
@@ -1674,7 +1710,11 @@ object_ptr<TabbedSelector::InnerFooter> EmojiListWidget::createFooter() {
 		.paused = footerPaused,
 		.parent = this,
 		.st = &st(),
-		.features = { .stickersSettings = false },
+		.features = {
+			.stickersSettings = (_mode == Mode::Full)
+				&& !_onlyUnicodeEmoji
+				&& _features.stickersSettings,
+		},
 		.forceFirstFrame = (_mode == Mode::BackgroundEmoji),
 	});
 	_footer = result;
@@ -1684,6 +1724,15 @@ object_ptr<TabbedSelector::InnerFooter> EmojiListWidget::createFooter() {
 		showSet(setId);
 	}, _footer->lifetime());
 
+	_footer->openSettingsRequests(
+	) | rpl::on_next([=] {
+		if (const auto window = _show->resolveWindow()) {
+			window->showSettings(Settings::EmojiPacksId());
+			Core::App().hideMediaView();
+			Window::ActivateWindow(window);
+		}
+	}, _footer->lifetime());
+
 	return result;
 }
 
@@ -1691,7 +1740,7 @@ void EmojiListWidget::afterShown() {
 	const auto steal = (_mode == Mode::EmojiStatus)
 		|| (_mode == Mode::FullReactions)
 		|| (_mode == Mode::UserpicBuilder);
-	if (_search && steal) {
+	if (_search && (steal || _focusUnicodeSearch)) {
 		_search->stealFocus();
 	}
 }
@@ -1768,6 +1817,24 @@ bool EmojiListWidget::enumerateSections(Callback callback) const {
 		}
 	}
 	return true;
+}
+
+auto EmojiListWidget::keyboardRows() const
+-> std::vector<EmojiKeyboardRow> {
+	auto rows = std::vector<EmojiKeyboardRow>();
+	enumerateSections([&](const SectionInfo &info) {
+		for (auto row = 0; row != info.rowsCount; ++row) {
+			const auto start = row * _columnCount;
+			rows.push_back({
+				.section = info.section,
+				.start = start,
+				.count = std::min(_columnCount, info.count - start),
+				.y = info.rowsTop + row * _singleSize.height(),
+			});
+		}
+		return true;
+	});
+	return rows;
 }
 
 EmojiListWidget::SectionInfo EmojiListWidget::sectionInfo(int section) const {
@@ -1862,7 +1929,7 @@ int EmojiListWidget::countDesiredHeight(int newWidth) {
 	const auto countResult = [this](int minimalLastHeight) {
 		const auto info = sectionInfo(sectionsCount() - 1);
 		return info.top
-			+ qMax(info.rowsBottom - info.top, minimalLastHeight);
+			+ std::max(info.rowsBottom - info.top, minimalLastHeight);
 	};
 	const auto minimalHeight = this->minimalHeight();
 	const auto minimalLastHeight = std::max(
@@ -1870,7 +1937,7 @@ int EmojiListWidget::countDesiredHeight(int newWidth) {
 		0);
 	const auto result = countResult(minimalLastHeight);
 	return result
-		? qMax(minimalHeight, result + padding.bottom())
+		? std::max(minimalHeight, result + padding.bottom())
 		: 0;
 }
 
@@ -1994,7 +2061,7 @@ base::unique_qptr<Ui::PopupMenu> EmojiListWidget::fillContextMenu(
 	auto menu = base::make_unique_q<Ui::PopupMenu>(
 		this,
 		(_mode == Mode::Full
-			? st::popupMenuWithIcons
+			? st().menu
 			: st::defaultPopupMenu));
 	if (_mode == Mode::Full) {
 		fillRecentMenu(menu, section, index);
@@ -2024,6 +2091,11 @@ void EmojiListWidget::fillRecentMenu(
 		const auto sticker = document->sticker();
 		const auto emoji = sticker->alt;
 		const auto setId = sticker->set.id;
+		EmojiStatusMenu::AddSetAsStatusAction(
+			addAction,
+			_show,
+			document,
+			&st().icons.menuEmojiStatus);
 		if (!emoji.isEmpty()) {
 			auto data = TextForMimeData{ emoji, { emoji } };
 			data.rich.entities.push_back({
@@ -2034,19 +2106,19 @@ void EmojiListWidget::fillRecentMenu(
 			});
 			addAction(tr::lng_emoji_copy(tr::now), [=] {
 				TextUtilities::SetClipboardText(data);
-			}, &st::menuIconCopy);
+			}, &st().icons.menuEmojiCopy);
 		}
 		if (recent && setId && _features.openStickerSets) {
 			addAction(
 				tr::lng_emoji_view_pack(tr::now),
 				crl::guard(this, [=] { displaySet(document); }),
-				&st::menuIconShowAll);
+				&st().icons.menuEmojiViewPack);
 		}
 	} else if (recent && emoji) {
 		addAction(tr::lng_emoji_copy(tr::now), [=] {
 			const auto text = emoji->text();
 			TextUtilities::SetClipboardText({ text, { text } });
-		}, &st::menuIconCopy);
+		}, &st().icons.menuEmojiCopy);
 	}
 	if (!recent) {
 		return;
@@ -2061,7 +2133,7 @@ void EmojiListWidget::fillRecentMenu(
 	addAction(tr::lng_emoji_remove_recent(tr::now), crl::guard(this, [=] {
 		Core::App().settings().hideRecentEmoji(id);
 		refreshRecent();
-	}), &st::menuIconCancel);
+	}), &st().icons.menuEmojiRemoveRecent);
 
 	menu->addSeparator(&st().expandedSeparator);
 
@@ -2078,12 +2150,14 @@ void EmojiListWidget::fillRecentMenu(
 			.labelStyle = &st().boxLabel,
 		}));
 	};
-	addAction({
-		.text = tr::lng_emoji_reset_recent(tr::now),
-		.handler = crl::guard(this, resetRecent),
-		.icon = &st::menuIconRestoreAttention,
-		.isAttention = true,
-	});
+	const auto resetIcon = &st::menuIconRestoreAttention;
+	menu->addAction(base::make_unique_q<Ui::Menu::Action>(
+		menu->menu(),
+		st().menuAttention,
+		tr::lng_emoji_reset_recent(tr::now),
+		crl::guard(this, resetRecent),
+		resetIcon,
+		resetIcon));
 }
 
 void EmojiListWidget::fillEmojiStatusMenu(
@@ -2122,11 +2196,12 @@ base::unique_qptr<Ui::PopupMenu> EmojiListWidget::fillSetContextMenu(
 		_localSetsManager.get(),
 		crl::guard(this, [this](uint64 id) { removeSet(id); }),
 		crl::guard(this, [this] { update(); }),
-		st::popupMenuWithIcons);
+		st().menu,
+		st().icons);
 }
 
 void EmojiListWidget::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e ? e->rect() : rect();
 
@@ -2193,7 +2268,7 @@ void EmojiListWidget::validateEmojiPaintContext(
 	}
 }
 
-void EmojiListWidget::paintSearchShortcuts(Painter &p, QRect clip) {
+void EmojiListWidget::paintSearchShortcuts(QPainter &p, QRect clip) {
 	if (!searchShortcutsShown()
 		|| clip.bottom() < searchShortcutsTop()
 		|| clip.top() >= searchShortcutsTop() + searchShortcutsHeight()) {
@@ -2224,7 +2299,8 @@ void EmojiListWidget::paintSearchShortcuts(Painter &p, QRect clip) {
 		}
 		p.setFont(font);
 		p.setPen(st().headerFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st().searchBackTextLeft,
 			back.y() + st().searchBackTextTop,
 			width(),
@@ -2285,7 +2361,8 @@ void EmojiListWidget::paintSearchShortcuts(Painter &p, QRect clip) {
 			: (rect.x() + st().searchPackTextPadding);
 		p.setFont(st::normalFont);
 		p.setPen(st().textFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			titleLeft,
 			rect.y() + st().searchPackTextTop,
 			width(),
@@ -2301,7 +2378,8 @@ void EmojiListWidget::paintSearchShortcuts(Painter &p, QRect clip) {
 			+ st().searchPacksBottom;
 		p.setFont(st::emojiPanHeaderFont);
 		p.setPen(st().headerFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st().headerLeft - st().margin.left(),
 			top + st().searchResultsTextTop,
 			width(),
@@ -2310,7 +2388,7 @@ void EmojiListWidget::paintSearchShortcuts(Painter &p, QRect clip) {
 }
 
 void EmojiListWidget::paintSearchShortcutIcon(
-		Painter &p,
+		QPainter &p,
 		const CustomSet &set,
 		QRect rect) {
 	if (set.list.empty()) {
@@ -2349,7 +2427,7 @@ void EmojiListWidget::paintSearchShortcutIcon(
 }
 
 void EmojiListWidget::paint(
-		Painter &p,
+		QPainter &p,
 		ExpandingContext context,
 		QRect clip) {
 	validateEmojiPaintContext(context);
@@ -2357,18 +2435,13 @@ void EmojiListWidget::paint(
 
 	_paintAsPremium = session().premium();
 
-	auto fromColumn = floorclamp(
+	auto [fromColumn, toColumn] = Ui::RowsInRange(
 		clip.x() - _rowsLeft,
-		_singleSize.width(),
-		0,
-		_columnCount);
-	auto toColumn = ceilclamp(
 		clip.x() + clip.width() - _rowsLeft,
 		_singleSize.width(),
-		0,
 		_columnCount);
 	if (rtl()) {
-		qSwap(fromColumn, toColumn);
+		std::swap(fromColumn, toColumn);
 		fromColumn = _columnCount - fromColumn;
 		toColumn = _columnCount - toColumn;
 	}
@@ -2419,7 +2492,8 @@ void EmojiListWidget::paint(
 				&& (info.section >= _staticCount)
 				&& (_custom[info.section - _staticCount].id
 					== Data::Stickers::MegagroupSetId);
-			const auto amCreator = !megagroupEmoji
+			const auto amCreator = _features.openStickerSets
+				&& !megagroupEmoji
 				&& titleSet
 				&& (titleSet->flags & Data::StickersSetFlag::AmCreator);
 			const auto badgeText = megagroupEmoji
@@ -2442,11 +2516,13 @@ void EmojiListWidget::paint(
 			}
 			const auto top = info.top + st().headerTop;
 			if (info.premiumRequired) {
-				st::emojiPremiumRequired.paint(
-					p,
-					st().headerLockLeft - st().margin.left(),
-					top,
-					width());
+				const auto &lock = st::emojiPremiumRequired;
+				const auto left = st().headerLockLeft - st().margin.left();
+				if (st().bg->c.alpha() > 0) {
+					lock.paint(p, left, top, width());
+				} else {
+					lock.paint(p, left, top, width(), st().headerFg->c);
+				}
 			}
 			const auto textBaseline = top + st::emojiPanHeaderFont->ascent;
 			p.setFont(st::emojiPanHeaderFont);
@@ -2487,15 +2563,10 @@ void EmojiListWidget::paint(
 		}
 		if (clip.top() + clip.height() > info.rowsTop) {
 			ensureLoaded(info.section);
-			auto fromRow = floorclamp(
+			const auto [fromRow, toRow] = Ui::RowsInRange(
 				clip.y() - info.rowsTop,
-				_singleSize.height(),
-				0,
-				info.rowsCount);
-			auto toRow = ceilclamp(
 				clip.y() + clip.height() - info.rowsTop,
 				_singleSize.height(),
-				0,
 				info.rowsCount);
 			for (auto i = fromRow; i < toRow; ++i) {
 				for (auto j = fromColumn; j < toColumn; ++j) {
@@ -2532,12 +2603,21 @@ void EmojiListWidget::paint(
 							? 1.
 							: ((expandProgress - started) / kAppearDuration);
 					}
+					const auto keyboard = _keyboardSelection
+						&& state == _selected
+						&& !_grabbingChosen;
+					if (keyboard) {
+						_keyboardBg.paint(
+							p,
+							myrtlrect(QRect(w, st::emojiPanArea)));
+					}
 					if (info.collapsed
 						&& index + 1 == _columnCount * kCollapsedRows) {
 						drawCollapsedBadge(p, w - _areaPosition, info.count);
 						continue;
 					}
-					if (!_grabbingChosen
+					if (!keyboard
+						&& !_grabbingChosen
 						&& (marked || (selected && st().overBg->c.alpha() > 0))) {
 						auto tl = w;
 						if (rtl()) {
@@ -2564,6 +2644,12 @@ void EmojiListWidget::paint(
 						const auto set = info.section - _staticCount;
 						drawCustom(p, context, w, set, index);
 					}
+					if (marked && _markedCustomPainter && !_grabbingChosen) {
+						_markedCustomPainter(
+							p,
+							style::rtlrect(QRect(w, st::emojiPanArea), width()),
+							lookupCustomEmoji(index, info.section).document->id);
+					}
 				}
 			}
 		}
@@ -2578,17 +2664,38 @@ void EmojiListWidget::drawCollapsedBadge(
 	const auto &st = st::emojiPanExpand;
 	const auto text = u"+%1"_q.arg(count - _columnCount * kCollapsedRows + 1);
 	const auto textWidth = st.style.font->width(text);
-	const auto buttonw = std::max(textWidth - st.width, st.height);
+	const auto overflow = std::max(
+		position.x() + _singleSize.width() - width(),
+		0);
+	const auto available = std::min(
+		_singleSize.width() - 2 * overflow,
+		st::emojiPanArea.width());
+	const auto normal = std::max(textWidth - st.width, st.height);
+	const auto buttonw = (normal <= available)
+		? normal
+		: std::max(textWidth - st::emojiPanExpandTightWidth, st.height);
 	const auto buttonh = st.height;
 	const auto buttonx = position.x() + (_singleSize.width() - buttonw) / 2;
 	const auto buttony = position.y() + (_singleSize.height() - buttonh) / 2;
-	_collapsedBg.paint(p, QRect(buttonx, buttony, buttonw, buttonh));
-	p.setPen(this->st().bg);
-	p.setFont(st.style.font);
-	p.drawText(
-		buttonx + (buttonw - textWidth) / 2,
-		(buttony + st.textTop + st.style.font->ascent),
-		text);
+	const auto textOffset = (normal <= available) ? 0 : -st::lineWidth;
+	const auto rect = QRect(buttonx, buttony, buttonw, buttonh);
+	const auto textLeft = buttonx + (buttonw - textWidth) / 2 + textOffset;
+	const auto textBaseline = buttony + st.textTop + st.style.font->ascent;
+	if (this->st().bg->c.alpha() > 0) {
+		_collapsedBg.paint(p, rect);
+		p.setPen(this->st().bg);
+		p.setFont(st.style.font);
+		p.drawText(textLeft, textBaseline, text);
+		return;
+	}
+	// A transparent panel has no colour to write the count in, so cut it out.
+	auto pill = QPainterPath();
+	pill.addRoundedRect(rect, st.height / 2, st.height / 2);
+	auto cut = QPainterPath();
+	cut.setFillRule(Qt::WindingFill);
+	cut.addText(textLeft, textBaseline, st.style.font, text);
+	auto hq = PainterHighQualityEnabler(p);
+	p.fillPath(pill.subtracted(cut), this->st().headerFg);
 }
 
 void EmojiListWidget::drawRecent(
@@ -2625,7 +2732,7 @@ void EmojiListWidget::drawRecent(
 		if (locked) {
 			lockedPainted = custom->ready();
 
-			auto q = Painter(&_premiumMarkFrameCache);
+			auto q = QPainter(&_premiumMarkFrameCache);
 			_emojiPaintContext->position = QPoint();
 			custom->paint(q, *_emojiPaintContext);
 			q.end();
@@ -2682,7 +2789,7 @@ void EmojiListWidget::drawCustom(
 		int index) {
 	auto &custom = _custom[set];
 	custom.painted = true;
-	auto &entry = custom.list[index];
+	const auto &entry = custom.list[index];
 	_emojiPaintContext->scale = context.progress;
 	_emojiPaintContext->position = position
 		+ _innerPosition
@@ -2698,7 +2805,7 @@ void EmojiListWidget::drawSearchSetCustom(
 		int index) {
 	auto &custom = searchSetBySection(section);
 	custom.painted = true;
-	auto &entry = custom.list[index];
+	const auto &entry = custom.list[index];
 	_emojiPaintContext->scale = context.progress;
 	_emojiPaintContext->position = position
 		+ _innerPosition
@@ -2738,7 +2845,7 @@ EmojiListWidget::ResolvedCustom EmojiListWidget::lookupCustomEmoji(
 	} else if (_searchMode && section > 0) {
 		const auto &set = searchSetBySection(section);
 		if (index < int(set.list.size())) {
-			auto &entry = set.list[index];
+			const auto &entry = set.list[index];
 			return { entry.document, entry.collectible };
 		}
 		return {};
@@ -2757,8 +2864,8 @@ EmojiListWidget::ResolvedCustom EmojiListWidget::lookupCustomEmoji(
 		}
 	} else if (section >= _staticCount
 		&& index < _custom[section - _staticCount].list.size()) {
-		auto &set = _custom[section - _staticCount];
-		auto &entry = set.list[index];
+		const auto &set = _custom[section - _staticCount];
+		const auto &entry = set.list[index];
 		return { entry.document, entry.collectible };
 	}
 	return {};
@@ -2826,6 +2933,8 @@ FileChosen EmojiListWidget::lookupChosen(
 		QSize(_customSingleSize, _customSingleSize)
 	) : QRect();
 
+	options.fromStickerSet = over
+		&& (_searchMode ? over->section > 0 : over->section >= _staticCount);
 	return {
 		.document = custom.document,
 		.options = options,
@@ -2865,6 +2974,27 @@ void EmojiListWidget::mousePressEvent(QMouseEvent *e) {
 			_showPickerTimer.cancel();
 			_previewTimer.callOnce(QApplication::startDragTime());
 		}
+	}
+}
+
+void EmojiListWidget::activateEmoji(OverEmoji over) {
+	const auto section = over.section;
+	const auto index = over.index;
+	const auto info = sectionInfo(section);
+	if (info.collapsed && index + 1 == info.rowsCount * _columnCount) {
+		if (_searchMode && section > 0) {
+			searchSetBySection(section).expanded = true;
+		} else if (section >= _staticCount) {
+			_custom[section - _staticCount].expanded = true;
+		}
+		resizeToWidth(width());
+		update();
+	} else if (const auto emoji = lookupOverEmoji(&over)) {
+		if (!emoji->hasVariants() || _picker->isHidden()) {
+			selectEmoji(lookupChosen(emoji, &over));
+		}
+	} else if (const auto custom = lookupCustomEmoji(&over)) {
+		selectCustom(lookupChosen(custom, &over));
 	}
 }
 
@@ -2917,26 +3047,7 @@ void EmojiListWidget::mouseReleaseEvent(QMouseEvent *e) {
 		toggleSearchShortcut(shortcut->index);
 		return;
 	} else if (const auto over = std::get_if<OverEmoji>(&_selected)) {
-		const auto section = over->section;
-		const auto index = over->index;
-		if (sectionInfo(section).collapsed
-			&& index + 1 == _columnCount * kCollapsedRows) {
-			if (_searchMode && section > 0) {
-				searchSetBySection(section).expanded = true;
-			} else if (section >= _staticCount) {
-				_custom[section - _staticCount].expanded = true;
-			}
-			resizeToWidth(width());
-			update();
-			return;
-		} else if (const auto emoji = lookupOverEmoji(over)) {
-			if (emoji->hasVariants() && !_picker->isHidden()) {
-				return;
-			}
-			selectEmoji(lookupChosen(emoji, over));
-		} else if (const auto custom = lookupCustomEmoji(over)) {
-			selectCustom(lookupChosen(custom, over));
-		}
+		activateEmoji(*over);
 	} else if (const auto set = std::get_if<OverSet>(&pressed)) {
 		const auto setId = (_searchMode && set->section > 0)
 			? searchSetBySection(set->section).id
@@ -3077,7 +3188,7 @@ void EmojiListWidget::showPicker() {
 		}
 		auto xmax = width() - _picker->width();
 		if (rtl()) xCoef = 1. - xCoef;
-		_picker->move(qRound(xmax * xCoef), y);
+		_picker->move(int(base::SafeRound(xmax * xCoef)), y);
 
 		disableScroll(true);
 	};
@@ -3138,7 +3249,9 @@ QRect EmojiListWidget::colorButtonRect(const SectionInfo &info) const {
 bool EmojiListWidget::hasRemoveButton(int index) const {
 	if (_searchMode) {
 		if (index > 0 && index <= int(_searchSets.size())) {
-			return searchSetBySection(index).canRemove;
+			const auto &set = searchSetBySection(index);
+			return set.canRemove
+				&& !(_features.allCustomEmojiPremium && set.premiumRequired);
 		}
 		return false;
 	}
@@ -3261,6 +3374,9 @@ QRect EmojiListWidget::buttonRect(
 }
 
 auto EmojiListWidget::rightButton(int index) const -> const RightButton & {
+	if (_features.allCustomEmojiPremium && hasUnlockButton(index)) {
+		return _unlock;
+	}
 	if (_searchMode) {
 		Expects(index > 0 && index <= int(_searchSets.size()));
 
@@ -3381,11 +3497,15 @@ void EmojiListWidget::mouseMoveEvent(QMouseEvent *e) {
 }
 
 void EmojiListWidget::leaveEventHook(QEvent *e) {
-	clearSelection();
+	if (!_keyboardSelection) {
+		clearSelection();
+	}
 }
 
 void EmojiListWidget::leaveToChildEvent(QEvent *e, QWidget *child) {
-	clearSelection();
+	if (!_keyboardSelection) {
+		clearSelection();
+	}
 }
 
 void EmojiListWidget::enterFromChildEvent(QEvent *e, QWidget *child) {
@@ -3394,6 +3514,7 @@ void EmojiListWidget::enterFromChildEvent(QEvent *e, QWidget *child) {
 }
 
 void EmojiListWidget::clearSelection() {
+	_keyboardSelection = false;
 	setPressed(v::null);
 	setSelected(v::null);
 	_lastMousePos = mapToGlobal(QPoint(-10, -10));
@@ -3483,6 +3604,10 @@ void EmojiListWidget::refreshCustom() {
 	if (_mode == Mode::RecentReactions || _mode == Mode::MessageEffects) {
 		return;
 	}
+	if (const auto selected = std::get_if<OverEmoji>(&_selected);
+		selected && !_searchMode && selected->section >= _staticCount) {
+		clearKeyboardSelection();
+	}
 	// Pin the section at the visible top across the rebuild.
 	const auto wasTop = getVisibleTop();
 	const auto wasActive = currentSet(wasTop);
@@ -3490,11 +3615,13 @@ void EmojiListWidget::refreshCustom() {
 	auto old = base::take(_custom);
 	const auto session = &this->session();
 	const auto premiumPossible = session->premiumPossible();
-	const auto onlyUnicodeEmoji = _onlyUnicodeEmoji || !premiumPossible;
+	const auto allCustomEmojiPremium = _features.allCustomEmojiPremium;
+	const auto onlyUnicodeEmoji = _onlyUnicodeEmoji
+		|| (!allCustomEmojiPremium && !premiumPossible);
 	const auto premiumMayBeBought = (!onlyUnicodeEmoji)
-		&& premiumPossible
+		&& (allCustomEmojiPremium || premiumPossible)
 		&& !session->premium()
-		&& !_allowWithoutPremium;
+		&& (allCustomEmojiPremium || !_allowWithoutPremium);
 	const auto owner = &session->data();
 	const auto &sets = owner->stickers().sets();
 	const auto push = [&](uint64 setId, bool installed) {
@@ -3533,7 +3660,7 @@ void EmojiListWidget::refreshCustom() {
 		if (!megagroup && sortAsInstalled != installed) {
 			return;
 		}
-		auto premium = false;
+		auto premium = allCustomEmojiPremium;
 		const auto &list = it->second->stickers;
 		const auto i = ranges::find(old, setId, &CustomSet::id);
 		if (i != end(old)) {
@@ -3857,10 +3984,12 @@ std::vector<StickerIcon> EmojiListWidget::fillIcons() {
 		if (custom.id == Data::Stickers::MegagroupSetId) {
 			result.emplace_back(Data::Stickers::MegagroupSetId);
 			result.back().megagroup = _megagroupSet;
-			continue;
+		} else {
+			const auto set = custom.set;
+			result.emplace_back(set, custom.thumbnailDocument, esize, esize);
 		}
-		const auto set = custom.set;
-		result.emplace_back(set, custom.thumbnailDocument, esize, esize);
+		result.back().premiumRequired = _features.allCustomEmojiPremium
+			&& custom.premiumRequired;
 	}
 	return result;
 }
@@ -3937,7 +4066,7 @@ int EmojiListWidget::paintButtonGetWidth(
 	return emojiRight() - rect.x();
 }
 
-void EmojiListWidget::paintEmptySearchResults(Painter &p) {
+void EmojiListWidget::paintEmptySearchResults(QPainter &p) {
 	Inner::paintEmptySearchResults(
 		p,
 		st::emojiEmpty,
@@ -3955,6 +4084,9 @@ bool EmojiListWidget::eventHook(QEvent *e) {
 }
 
 void EmojiListWidget::updateSelected() {
+	if (_keyboardSelection) {
+		return;
+	}
 	if (!v::is_null(_pressed) || !v::is_null(_pickerSelected)) {
 		if (!_previewShown) {
 			return;
@@ -3996,7 +4128,11 @@ void EmojiListWidget::updateSelected() {
 	} else if (p.y() >= info.rowsTop && p.y() < info.rowsBottom) {
 		auto sx = (rtl() ? width() - p.x() : p.x()) - _rowsLeft;
 		if (sx >= 0 && sx < _columnCount * _singleSize.width()) {
-			const auto index = qFloor((p.y() - info.rowsTop) / _singleSize.height()) * _columnCount + qFloor(sx / _singleSize.width());
+			const auto rowIndex = int(std::floor(
+				(p.y() - info.rowsTop) / _singleSize.height()));
+			const auto columnIndex
+				= int(std::floor(sx / _singleSize.width()));
+			const auto index = rowIndex * _columnCount + columnIndex;
 			if (index < info.count) {
 				newSelected = OverEmoji{ .section = section, .index = index };
 			}
@@ -4014,10 +4150,17 @@ void EmojiListWidget::setSelected(OverState newSelected) {
 		: style::cur_default);
 
 	const auto updateSelected = [&] {
+		// _selected may be stale here: applyNextSearchQuery() and the
+		// shortcut-set refresh clear _searchSets before resetting it.
+		const auto sections = sectionsCount();
 		if (const auto sticker = std::get_if<OverEmoji>(&_selected)) {
-			rtlupdate(emojiRect(sticker->section, sticker->index));
+			if (sticker->section < sections) {
+				rtlupdate(emojiRect(sticker->section, sticker->index));
+			}
 		} else if (const auto button = std::get_if<OverButton>(&_selected)) {
-			rtlupdate(buttonRect(button->section));
+			if (button->section < sections) {
+				rtlupdate(buttonRect(button->section));
+			}
 		} else if (const auto shortcut
 				= std::get_if<OverSearchShortcut>(&_selected)) {
 			if (shortcut->index >= 0
@@ -4033,7 +4176,9 @@ void EmojiListWidget::setSelected(OverState newSelected) {
 	updateSelected();
 
 	const auto hasSelection = !v::is_null(_selected);
-	if (hasSelection && Core::App().settings().suggestEmoji()) {
+	if (hasSelection
+		&& !_keyboardSelection
+		&& Core::App().settings().suggestEmoji()) {
 		Ui::Tooltip::Show(1000, this);
 	}
 
@@ -4061,7 +4206,7 @@ void EmojiListWidget::setPressed(OverState newPressed) {
 				&& button->section <= int(_searchSets.size()))
 			|| (button->section >= _staticCount
 				&& button->section < _staticCount + _custom.size()));
-		auto &ripple = (_searchMode && button->section > 0)
+		const auto &ripple = (_searchMode && button->section > 0)
 			? searchSetBySection(button->section).ripple
 			: (button->section >= _staticCount)
 			? _custom[button->section - _staticCount].ripple
@@ -4072,7 +4217,7 @@ void EmojiListWidget::setPressed(OverState newPressed) {
 	} else if (auto shortcut = std::get_if<OverSearchShortcut>(&_pressed)) {
 		if (shortcut->index >= 0
 			&& shortcut->index < _searchShortcutSets.size()) {
-			auto &ripple = _searchShortcutSets[shortcut->index].ripple;
+			const auto &ripple = _searchShortcutSets[shortcut->index].ripple;
 			if (ripple) {
 				ripple->lastStop();
 			}
@@ -4186,7 +4331,7 @@ EmojiListWidget::createSearchShortcutRipple(int index) {
 		searchShortcutRect(index).size(),
 		st::roundRadiusLarge);
 	return std::make_unique<Ui::RippleAnimation>(
-		st::defaultRippleAnimation,
+		st().searchPackRipple,
 		std::move(mask),
 		[this, setId] {
 			const auto i = ranges::find(

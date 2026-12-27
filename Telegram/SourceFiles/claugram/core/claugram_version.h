@@ -14,6 +14,6 @@ inline constexpr auto kVersionMajor = 0;
 inline constexpr auto kVersionMinor = 1;
 inline constexpr auto kVersionPatch = 0;
 inline constexpr auto kVersionStr = "0.1.0-dev";
-inline constexpr auto kUpstreamBaseStr = "7.0.6";
+inline constexpr auto kUpstreamBaseStr = "7.5.4";
 
 } // namespace ClauGram

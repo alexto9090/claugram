@@ -8,9 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
-#include "mtproto/mtproto_auth_key.h"
 #include "mtproto/mtproto_proxy_data.h"
 #include "window/window_separate_id.h"
+
+class QKeyEvent;
 
 class History;
 
@@ -28,6 +29,7 @@ class Databases;
 
 namespace Window {
 class Controller;
+class SavedWindows;
 } // namespace Window
 
 namespace Window::Notifications {
@@ -53,9 +55,6 @@ namespace Ui {
 namespace Animations {
 class Manager;
 } // namespace Animations
-namespace Emoji {
-class UniversalImages;
-} // namespace Emoji
 class BoxContent;
 } // namespace Ui
 
@@ -74,6 +73,7 @@ class Instance;
 namespace View {
 class OverlayWidget;
 struct OpenRequest;
+struct ShownMediaState;
 } // namespace View
 namespace Player {
 class FloatController;
@@ -94,7 +94,7 @@ class DownloadManager;
 } // namespace Data
 
 namespace Stickers {
-class EmojiImageLoader;
+class EmojiImages;
 } // namespace Stickers
 
 namespace Export {
@@ -109,9 +109,14 @@ namespace Webrtc {
 class Environment;
 } // namespace Webrtc
 
+namespace Speech {
+class Catalog;
+} // namespace Speech
+
 namespace Core {
 
 struct LocalUrlHandler;
+class ScreenshotProtection;
 class Settings;
 class Tray;
 
@@ -162,11 +167,15 @@ public:
 	[[nodiscard]] base::BatterySaving &batterySaving() const {
 		return *_batterySaving;
 	}
+	[[nodiscard]] ScreenshotProtection &screenshotProtection() const {
+		return *_screenshotProtection;
+	}
 
 	// Windows interface.
 	bool hasActiveWindow(not_null<Main::Session*> session) const;
-	[[nodiscard]] bool savingPositionFor(
+	[[nodiscard]] bool isWindowInSettings(
 		not_null<Window::Controller*> window) const;
+	void reseedWindowInSettings();
 	[[nodiscard]] Window::Controller *findWindow(
 		not_null<QWidget*> widget) const;
 	[[nodiscard]] Window::Controller *activeWindow() const;
@@ -174,9 +183,10 @@ public:
 	void setActivePrimaryWindow(not_null<Window::Controller*> window);
 	[[nodiscard]] Window::Controller *separateWindowFor(
 		Window::SeparateId id) const;
-	Window::Controller *ensureSeparateWindowFor(
+	not_null<Window::Controller*> ensureSeparateWindowFor(
 		Window::SeparateId id,
-		MsgId showAtMsgId = 0);
+		MsgId showAtMsgId = 0,
+		const MessageHighlightId &highlight = {});
 	[[nodiscard]] Window::Controller *windowFor( // Doesn't auto-switch.
 		Window::SeparateId id) const;
 	[[nodiscard]] Window::Controller *windowForShowingHistory(
@@ -188,6 +198,7 @@ public:
 	void closeWindow(not_null<Window::Controller*> window);
 	void windowActivated(not_null<Window::Controller*> window);
 	bool closeActiveWindow();
+	bool closeOtherWindows();
 	bool minimizeActiveWindow();
 	bool toggleActiveWindowFullScreen();
 	[[nodiscard]] QWidget *getFileDialogParent();
@@ -197,9 +208,21 @@ public:
 	void closeChatFromWindows(not_null<PeerData*> peer);
 	void checkWindowId(not_null<Window::Controller*> window);
 	void activate();
+	[[nodiscard]] Window::SavedWindows *savedWindows() const {
+		return _savedWindows.get();
+	}
+	[[nodiscard]] auto windowStack() const
+	-> const std::vector<not_null<Window::Controller*>> & {
+		return _windowStack;
+	}
+	void enumerateWindows(
+		Fn<void(not_null<Window::Controller*>)> callback) const;
 
 	// Media view interface.
 	bool hideMediaView();
+	[[nodiscard]] Media::View::ShownMediaState mediaViewShown() const;
+	[[nodiscard]] auto mediaViewShownChanges() const
+	-> rpl::producer<Media::View::ShownMediaState>;
 
 	[[nodiscard]] QPoint getPointForCallPanelCenter() const;
 	[[nodiscard]] bool isSharingScreen() const;
@@ -223,7 +246,7 @@ public:
 	void proxyRotationSettingsChanged();
 	void checkProxyRotation(not_null<Main::Account*> account, int32 state);
 	[[nodiscard]] rpl::producer<ProxyChange> proxyChanges() const;
-	void badMtprotoConfigurationError();
+	void badMtprotoConfigurationError(const MTP::ProxyData &proxy);
 
 	// Databases.
 	[[nodiscard]] Storage::Databases &databases() {
@@ -267,13 +290,15 @@ public:
 	[[nodiscard]] ChatHelpers::EmojiKeywords &emojiKeywords() {
 		return *_emojiKeywords;
 	}
-	[[nodiscard]] auto emojiImageLoader() const
-	-> const crl::object_on_queue<Stickers::EmojiImageLoader> & {
-		return _emojiImageLoader;
+	[[nodiscard]] Stickers::EmojiImages &emojiImages();
+	[[nodiscard]] Speech::Catalog &speechCatalog() const {
+		return *_speechCatalog;
 	}
 
 	// Internal links.
 	void checkStartUrls();
+	[[nodiscard]] QPointer<QWidget> checkStartUrlsActivating();
+	void registerWindowActivation(not_null<QWidget*> window);
 	bool openLocalUrl(const QString &url, QVariant context);
 	bool openInternalUrl(const QString &url, QVariant context);
 	[[nodiscard]] QString changelogLink() const;
@@ -298,6 +323,7 @@ public:
 		not_null<Main::Account*> account,
 		const TextWithEntities &explanation);
 	[[nodiscard]] bool uploadPreventsQuit();
+	[[nodiscard]] bool storyPostPreventsQuit();
 	[[nodiscard]] bool downloadPreventsQuit();
 	void checkLocalTime();
 	void lockByPasscode();
@@ -333,6 +359,7 @@ public:
 	void handleAppDeactivated();
 	[[nodiscard]] rpl::producer<bool> appDeactivatedValue() const;
 	[[nodiscard]] rpl::producer<> inAppKeyPressed() const;
+	void guardEnter();
 
 	void materializeLocalDrafts();
 	[[nodiscard]] rpl::producer<> materializeLocalDraftsRequests() const;
@@ -344,6 +371,9 @@ public:
 	// Global runtime variables.
 	void setScreenIsLocked(bool locked);
 	bool screenIsLocked() const;
+	[[nodiscard]] rpl::producer<bool> screenIsLockedValue() const;
+	void notifySystemSleep();
+	[[nodiscard]] rpl::producer<> systemSleepEvents() const;
 
 	static void RegisterUrlScheme();
 
@@ -356,14 +386,12 @@ private:
 	friend bool IsAppLaunched();
 	friend Application &App();
 
+	bool skipGuardedEnter(not_null<QKeyEvent*> e);
+	void enterGuardFocusChanged();
 	void autoRegisterUrlScheme();
-	void clearEmojiSourceImages();
-	[[nodiscard]] auto prepareEmojiSourceImages()
-		-> std::shared_ptr<Ui::Emoji::UniversalImages>;
 	void startLocalStorage();
 	void startShortcuts();
 	void startDomain();
-	void startEmojiImageLoader();
 	void startSystemDarkModeViewer();
 	void startMediaView();
 	void startTray();
@@ -371,9 +399,10 @@ private:
 	void createTray();
 	void updateWindowTitles();
 	void setLastActiveWindow(Window::Controller *window);
+	void setWindowInSettings(Window::Controller *window);
+	[[nodiscard]] Window::Controller *nextPrimaryWindow(
+		not_null<Window::Controller*> closing) const;
 	void showAccount(not_null<Main::Account*> account);
-	void enumerateWindows(
-		Fn<void(not_null<Window::Controller*>)> callback) const;
 	void processCreatedWindow(not_null<Window::Controller*> window);
 	void refreshApplicationIcon(Main::Session *session);
 
@@ -409,11 +438,10 @@ private:
 	const std::unique_ptr<Platform::Integration> _platformIntegration;
 	const std::unique_ptr<base::BatterySaving> _batterySaving;
 	const std::unique_ptr<Webrtc::Environment> _mediaDevices;
+	const std::unique_ptr<ScreenshotProtection> _screenshotProtection;
 
 	const std::unique_ptr<Storage::Databases> _databases;
 	const std::unique_ptr<Ui::Animations::Manager> _animationsManager;
-	crl::object_on_queue<Stickers::EmojiImageLoader> _emojiImageLoader;
-	base::Timer _clearEmojiImageLoaderTimer;
 	const std::unique_ptr<Media::Audio::Instance> _audio;
 	mutable std::unique_ptr<MTP::Config> _fallbackProductionConfig;
 
@@ -436,6 +464,7 @@ private:
 	Window::Controller *_lastActiveWindow = nullptr;
 	Window::Controller *_lastActivePrimaryWindow = nullptr;
 	Window::Controller *_windowInSettings = nullptr;
+	std::unique_ptr<Window::SavedWindows> _savedWindows;
 	bool _lastMouseIgnored = false;
 	bool _lastTouchProcessed = false;
 
@@ -443,8 +472,11 @@ private:
 	const std::unique_ptr<Lang::Instance> _langpack;
 	const std::unique_ptr<Lang::CloudManager> _langCloudManager;
 	const std::unique_ptr<ChatHelpers::EmojiKeywords> _emojiKeywords;
+	const std::unique_ptr<Speech::Catalog> _speechCatalog;
 	std::unique_ptr<Lang::Translator> _translator;
+	std::optional<MTP::ProxyData> _badProxyConfiguration;
 	base::weak_qptr<Ui::BoxContent> _badProxyDisableBox;
+	base::weak_qptr<Ui::BoxContent> _webProxyFallbackBox;
 
 	const std::unique_ptr<Tray> _tray;
 
@@ -454,12 +486,15 @@ private:
 
 	rpl::variable<bool> _passcodeLock;
 	rpl::variable<bool> _setupEmailLock;
-	bool _screenIsLocked = false;
+	rpl::variable<bool> _screenIsLocked = false;
+	rpl::event_stream<> _systemSleep;
 
 	crl::time _shouldLockAt = 0;
 	base::Timer _autoLockTimer;
+	base::Timer _resetSpoilerCacheTimer;
 
 	QList<QUrl> _urlsToOpen;
+	std::optional<QPointer<QWidget>> _startUrlActivated;
 
 	std::optional<base::Timer> _saveSettingsTimer;
 
@@ -477,6 +512,9 @@ private:
 	rpl::lifetime _lifetime;
 
 	crl::time _lastNonIdleTime = 0;
+	crl::time _enterGuardWaitsFocusTill = 0;
+	crl::time _enterGuardTill = 0;
+	bool _enterGuardRepeats = false;
 
 };
 

@@ -4,70 +4,105 @@
 
 - [Orchestration rules](#orchestration-rules)
 - [Completion checks](#artifact-based-completion-checks)
-- [Context](#phase-1-context)
-- [Plan and assessment](#phase-2-plan)
+- [Context and plan](#phase-1-context-and-plan)
+- [Assessment](#phase-3-plan-assessment)
 - [Implementation and build](#phase-4-implementation)
 - [Review](#phase-6-code-review-loop)
+- [Test-flaw recovery](#test-flaw-recovery-and-directness)
 - [Windows normalization](#phase-7-native-windows-text-normalization)
 - [Prompt delivery](#prompt-delivery-and-logs)
 
-Use these templates as Codex subagent messages. Use them as same-session
-checklists only for intentional current-session build work, Phase 7, or when
-delegation is unavailable from the start at the current agent depth. Replace
+Use these templates as subagent messages on any host. Use them as same-session
+checklists only for intentional current-session build work, Phase 7, the
+small-task fast path, or when delegation is unavailable from the start at the
+current agent depth. Replace
 every applicable placeholder: `<TASK>`, `<TASK_ID>`, `<WORK_DIR>`,
-`<PROJECT_FILE>`, `<PREVIOUS_CONTEXT>`, `<BUILD>`, `<N>`,
+`<PROJECT_FILE>`, `<BUILD>`, `<N>`,
 `<OWNED_WRITE_SET>`, `<R>`, `<R-1>`, and `<phase-name>`.
 
 ## Orchestration Rules
 
-- When delegation is available, use a fresh subagent for Phase 1, Phase 2, Phase 3, each Phase 4 implementation unit, each Phase 6a lens, each Phase 6s synthesis, and each Phase 6b fix. Do not switch those phases to same-session midstream because of a timeout or missing artifact.
-- The Phase 6a lenses of one iteration are independent and write disjoint report files, so spawn them together when capacity allows. Never let one lens read another's report, and never collapse them into a single combined reviewer: their independence is the point of the phase.
+- When delegation is available, use a fresh subagent for Phase 1 (context and plan), Phase 3, each Phase 4 implementation unit, the initial Phase 6 general review, each of the five standard lens reviews, each Phase 6 fix, each focused re-review, each requirement check, and any convergence assessment. Do not switch those phases to same-session midstream because of a timeout or missing artifact.
+- Start the initial mandatory general reviewer and all five lens reviewers together when capacity permits. Under a slot limit, queue the complete set and start the next lens as a slot opens; do not let general review select or prune it. Each lens independently reads the task and complete diff, then either proves `NOT_APPLICABLE` compactly or performs the relevant full review. No reviewer sees another's findings. When the host supports continuing the saved general-review agent, send synthesis back to that agent; otherwise use one fresh synthesis agent with the saved general report and all five lens reports instead of making it rediscover the whole review.
+- After a fix, use the focused re-review prompt: one mandatory general reviewer over the fix and affected invariants, plus only lenses whose blocker or prior `NOT_APPLICABLE`/`CLEAN` proof the fix invalidated. Carry every other approval forward.
 - Treat delegation as selected only after the first real phase spawn succeeds; tool presence is insufficient. An immediate depth/capacity/policy rejection before phase work selects same-session checklists and is not a delegated retry.
 - Phase 7 runs in the current session on native, non-WSL Windows because it depends on the final local diff and touched-file set. Skip it on WSL and keep files LF/no-BOM there.
 - Write each phase prompt to `<WORK_DIR>/logs/phase-<phase-name>.prompt.md` before execution.
-- If you delegate a phase, send the prompt file contents as the initial `spawn_agent` message.
-- When writing the phase prompt file, append the standard progress file contract and the standard compact reply block below so the subagent knows how to surface progress before the final artifact.
+- If you delegate a phase, send the prompt file contents as the initial subagent message.
+- When writing the phase prompt file, append the standard compact reply block
+  below. Do not require heartbeat files or periodic progress reports.
 - After each phase completes, write `<WORK_DIR>/logs/phase-<phase-name>.result.md` with exact
   `STATUS:`, `ARTIFACTS:`, `TOUCHED:`, `BLOCKER:`, and `NOTES:` fields.
 - Use `fork_turns: "none"` by default. If the phase depends on thread-only context or UI attachments, pass it explicitly or use the smallest positive turn fork needed.
-- Use only fields the current `spawn_agent` schema exposes; do not invent role, model, or reasoning arguments. Inherit the parent model/reasoning selection, or match it if the host explicitly supports overrides.
-- Give each phase a unique lowercase/digit/underscore task name, store the canonical target returned by `spawn_agent`, and tell the phase it is a leaf that must not delegate.
-- Poll with `wait_agent` for at most 60 seconds per call; use elapsed wall-clock windows for stall decisions. Use 30-60 second polls when a phase appears close to landing.
-- `wait_agent` is mailbox-wide and may wake for another agent or user input. A timeout is not failure. After every wake, handle new user input if any, inspect the saved target with `list_agents`, and check the expected artifact and matching progress file.
-- If the expected artifact exists and shows progress, wait again.
-- If the expected artifact is not ready but the progress file mtime moved or its heartbeat counter increased since the previous check, wait again. Prefer mtime checks first and avoid rereading the file unless you need detail. Do not count that as a failed wait.
-- If neither the expected artifact nor progress file moved for a full five-minute blocked-check window, use `send_message` while the target is running or `followup_task` when it is idle, asking it to refresh progress, finish the artifact, and return the compact block.
-- If a second five-minute window after that follow-up still produces no usable artifact or movement, use `interrupt_agent` if needed, confirm the turn stopped, and retry the disposable phase once with a new unique name. There is no close-agent operation.
-- For Phase 1, Phase 2, Phase 3, Phase 4, and Phase 6, if delegated retries still fail, stop and ask the user rather than rerunning the phase locally.
-- Never use `codex exec`, background shell child processes, or JSONL child-session logging from this skill.
+- Before dispatch, select and apply [phase effort](../../../shared/phase-effort.md).
+  Record the choice and scope reason in the prompt, and the applied setting
+  or inheritance fallback in the result's `NOTES:`. Use only fields the
+  current spawn schema exposes; apply the host mapping for those fields.
+- Give each phase a unique lowercase/digit/underscore task name and tell the phase it is a leaf that must not delegate.
+- For Phase 1, Phase 3, Phase 4, and Phase 6, if delegated retries still fail,
+  report a recoverable hard stop to the caller instead of rerunning locally.
+- On a Codex host, delegate only through native subagents; never shell out to `codex exec` or start background shell child processes there.
+- On Claude Code, reviews and assessments run as Codex CLI leaves unless the invocation opted out, per the Claude adapter's review and assessment provider and [Codex CLI leaves](../../../shared/codex-cli-leaves.md). Their transcripts stay in `TASK_DIR/.local/codex/`, never in tracked artifacts.
 
-## Standard Progress File Contract
+### Claude Code: synchronous delegation
 
-Append this verbatim to every delegated phase prompt:
+- Run each leaf as one synchronous foreground Agent call. The call returning
+  is the completion signal; there is no polling, no heartbeat-mtime ladder,
+  and no stall windows. On return, validate the artifact-based completion
+  checks below before treating the phase as done.
+- Spawn the independent leaves of one step — the five initial Phase 6 lenses,
+  or assessed-disjoint Phase 4 units —
+  as parallel Agent calls in a single message so they run concurrently.
+- If a returned leaf fails its completion check, retry that disposable phase
+  once in a fresh Agent with more specific instructions, then once more
+  with the failure output; never stop to ask the user.
+- With the `codex` or `codex-default` review provider, Phase 3, every Phase 6
+  review, the requirement checks and the convergence and campaign-cap
+  assessments run as Codex CLI leaves instead: start the leaves of one step
+  together, block on
+  `codex_leaf.py wait`, then validate the same completion checks. The general
+  reviewer's pass-2 synthesis resumes its pass-1 leaf with `--resume`.
 
-```text
-You are a leaf phase worker. Do not spawn or delegate to other agents.
+### Grok Build: blocking spawn, depth one
 
-Before deep work, create or update the matching progress file in `<WORK_DIR>/logs/`.
+- Follow `.grok/ai-workflow-adapter.md`. Its substitutions win over the
+  Codex completion contract and over any prompt that assumes nested delegation.
+- When this session is a top-level `/perform-task`, run each leaf as one
+  blocking `spawn_subagent` (`background: false`). The call returning is
+  the completion signal; validate the artifact checks below on return.
+- Spawn the independent leaves of one step — the five initial Phase 6 lenses,
+  or assessed-disjoint Phase 4
+  units — as parallel `spawn_subagent` calls in a single message.
+- When this session is a `/continue` child, do not call `spawn_subagent`.
+  Run every phase as a same-session checklist. That is the supported
+  depth-1 fallback, not a retry.
+- If a returned leaf fails its completion check, retry that disposable
+  phase once in a fresh `spawn_subagent` with more specific instructions,
+  then once more with the failure output; never stop to ask the user.
 
-Use `phase-<phase-name>.progress.md` as a concise heartbeat with:
-- `Heartbeat: <N>` on the first line, incremented on each meaningful update
-- Current step
-- Files being read or edited
-- Concrete findings or decisions so far
-- Blocker or next checkpoint
+### Codex: wait for child completion
 
-Update it sparingly: preferably at natural milestones, and otherwise only after a longer quiet stretch such as roughly 5-10 minutes.
-Keep it tiny so the parent can usually rely on file mtime or the heartbeat counter instead of rereading the whole file.
-Do not wait until the final artifact to write progress.
-```
+Follow [child completion and recovery](../../../shared/codex-delegation.md)
+for native waits, missing-result detection, and bounded recovery. The
+performer owns that contract; do not make leaf agents read orchestration
+references. Preserve the initial general reviewer's canonical target and use
+`followup_task` for pass-2 synthesis after the specialist reports are accepted.
 
 ## Standard Compact Reply Block
 
 Append this verbatim to every delegated phase prompt:
 
 ```text
-Before replying in chat, write the required artifact(s) to disk.
+You are a leaf phase worker. Do not spawn or delegate to other agents, and
+never commit. Complete the assigned work and await its commands before your
+final reply. If a hard stop prevents that, identify any still-active owned
+commands in the blocker. Do not end with a progress-only reply or promise to
+return later. No heartbeat or periodic progress report is required.
+
+Before your final reply, write the required artifact(s) to disk. If you cannot
+finish, return BLOCKED with the concrete failure and any partial artifacts; do
+not imply that unfinished work succeeded. This leaf status is a report to the
+performer, not authority to publish a task Block.
 
 Reply in 8 lines or fewer using exactly these keys:
 STATUS: <DONE|BLOCKED|APPROVED|NEEDS_CHANGES>
@@ -80,35 +115,72 @@ Do not restate the full context, plan, diff, or long reasoning in the chat reply
 
 ## Artifact-Based Completion Checks
 
-- Phase 1 is complete only when `context.md` exists and is non-empty. For a
-  project task, `project.proposed.md` must also exist and be non-empty.
-- Phase 2 is complete only when `plan.md` exists, contains a `## Status` section, and no unintended source edits were made.
-- Phase 3 is complete only when `plan.md` contains both `Phases:` in the Status section and `Assessed: yes`.
+- Phase 1 is complete only when `context.md` exists and is non-empty, `plan.md`
+  exists, records `Code: harness` or `Code: product`, and contains a
+  `## Status` section, and no unintended source edits were made. For a
+  `Visual: layout` task,
+  `visual.md` must also satisfy the visual design completion check below.
+- Phase 3 is complete only when `plan.md` contains both `Phases:` in the Status section and `Assessed: yes`, records a rejection outcome (`Fast-Path: rejected` or `Approach: rejected`) that sends the performer back to a fresh Phase 1 leaf, or records `Scope: split-required` and has a complete `split-proposal.md` that stops source work for queue rescoping.
 - Phase 4 is complete only when the target phase checkbox changed to checked and the touched-file list matches the owned write set, or the blocker explains any mismatch.
 - Phase 5 is complete only when the build outcome is known and the build checkbox is updated on success.
-- Phase 6a is complete only when every lens scheduled for iteration `R` wrote `review<R>-<lens>.md` with a `## Verdict:` line and a non-empty `## Checked` section. A lens report that records no checked surfaces is incomplete work: rerun that lens rather than accepting it.
-- Phase 6s is complete only when `review<R>.md` exists with a `## Verdict:` line, a non-empty `## Coverage` section, and a `## Dropped` section.
+- An initial Phase 6 lens is complete only when all five `review1-<lens>.md` reports (on a harness task, the lenses the general reviewer named) exist with `## Verdict: NOT_APPLICABLE | CLEAN | FINDINGS` and a non-empty `## Checked` section. `NOT_APPLICABLE` must tie its proof to the complete diff; `CLEAN`/`FINDINGS` must name the relevant full files and adjacent surfaces reviewed.
+- Initial Phase 6 general review is complete only when `review1-general.md` and `review1.md` exist with a `## Verdict:` line, a non-empty `## Coverage` section, all five lens reports (on a harness task, the named ones) are accepted or an unsupported bailout has been rerun, and every evidence check is reconciled against the actual diff.
+- A focused Phase 6 review is complete only when `review<R>-focused.md` and `review<R>.md` name the fix paths and invariants, account for every carried-forward and invalidated approval, account for every rerun specialist, and reconcile only invalidated evidence checks. A convergence assessment is complete only with its loop map, one exact disposition from the pipeline and that disposition's next action: open blockers, rulings and the next checkpoint for `CONTINUE`, the boundary and replacement approach for `REPLAN_CURRENT`, or a split proposal.
 - Phase 6b is complete only when the requested fixes were applied and the post-fix build outcome is known.
+- Phase 3 is additionally incomplete until `test-design.md` exists, covers
+  every acceptance surface, assigns each check a direct instrument, oracle,
+  control or negative, and durable evidence, and records why a Telegram build,
+  launch, UI driver, or screenshot is selected or omitted. It must not contain
+  implementation or filled Actual/Result fields.
 - A perform-task visual design phase is complete only when `visual.md` cites its available
   design sources (images when supplied; otherwise request facts and repository/baseline anchors),
   records assumptions, and contains desktop anchors, an ordered derivation, tolerances, and
   falsifiable geometry checks. Missing mockups alone never make the phase incomplete.
 
-## Phase 1: Context
+## Phase 1: Context and Plan
+
+One leaf gathers context and writes the implementation plan in the same
+session: the agent that just read every relevant file is the best-informed
+planner, and Phase 3 still verifies both artifacts independently. For a
+`Visual: layout` task, insert the pipeline's visual design instructions
+between the context and plan steps so the leaf writes `visual.md` before
+`plan.md` and the plan consumes the derived contract.
+
+Use this entry point for both new and follow-up work. Follow the shared
+[project-context policy](../../../shared/project-context.md); when delivering
+the prompt, include its resolved source path so the leaf can read it.
+
+Small-task fast path: the performer may run this phase as a same-session
+checklist instead of a leaf, but only when the task spec itself names every
+file to touch and the change is mechanical — roughly two source files or
+fewer, no new APIs, strings, or style tokens, no layout derivation. When in
+doubt, delegate. Phase 3 always runs as a fresh leaf and must reject the fast
+path (`Fast-Path: rejected` under Status, no `Assessed: yes`) when the task
+turns out larger than those criteria; the performer then reruns Phase 1 as a
+proper leaf.
 
 ```text
-You are a context-gathering agent for a large C++ codebase (Telegram Desktop).
+You are a context-gathering and planning agent for a large C++ codebase (Telegram Desktop).
 
 TASK: <TASK>
 
-YOUR JOB: Read AGENTS.md, inspect the codebase, find all files and code relevant to this task, and write self-contained implementation context.
+YOUR JOB: Read AGENTS.md, inspect the relevant code, write task-specific implementation context, and then write a detailed implementation plan.
 
 Steps:
 1. Read AGENTS.md for project conventions and build instructions.
-2. When `<PROJECT_FILE>` is not `none`, read it as the current durable project
-   blueprint and preserve everything still accurate in the proposal.
+2. Read `.agents/shared/project-context.md` in the source checkout. When
+   `<PROJECT_FILE>` is not `none`, read its title and first paragraph to know
+   the area; expand only concretely relevant dependencies and references under
+   that policy. Current task requirements and source govern the plan.
+   Read `.agents/shared/keep-it-simple.md` too. It is the owner's rule for
+   the plan: DON'T OVERENGINEER. Plan the simplest design that fully does the
+   task, as good and fast as possible on the normal path. Add no structure,
+   generality, options, checks or guarantees the task does not need. Rare
+   cases heal by the next use, retry or restart, unless a never-happen outcome
+   it lists is at stake.
 3. Search the codebase for files, classes, functions, and patterns related to the task.
-4. Read all potentially relevant files. Be thorough and prefer reading more rather than less.
+4. Read the relevant source and adjacent behavior needed to resolve the task's
+   requirements and risks. Use targeted lookups for remaining ambiguities.
 5. For each relevant file, note:
    - file path
    - relevant line ranges
@@ -119,22 +191,16 @@ Steps:
 8. Check .style files if the task involves UI.
 9. Check lang.strings if the task involves user-visible text.
 
-Write `<WORK_DIR>/project.proposed.md` only when `<PROJECT_FILE>` is not
-`none`. It is not used by the current task. Describe the project as if this
-task is approved and fully working, so the performer can promote it only after
-approval. Include:
-- Project: What this project does (feature description, goals, scope)
-- Architecture: High-level architectural decisions, which modules are involved, how they interact
-- Key Design Decisions: Important choices made about the approach
-- Relevant Codebase Areas: Which parts of the codebase this project touches, key types and APIs involved
-
-Do not include temporal state like "Current State", "Pending Changes", "Not yet implemented", or "TODO". Describe the project as a complete, coherent whole.
+Never modify `<PROJECT_FILE>`.
 
 Always write `<WORK_DIR>/context.md`.
 
-This is the primary task-specific implementation context. All downstream phases should be able to work from this file plus the referenced source files. It must be self-contained. Include:
+This is the primary task-specific implementation context. Give downstream
+phases enough background to work from it and the exact relevant references;
+link to detailed material instead of copying project history. Include the
+following only where relevant:
 - Task Description: The full task restated clearly
-- Relevant Files: Every file path with line ranges and descriptions
+- Relevant Files: Exact file paths with relevant sections or line ranges and descriptions
 - Key Code Patterns: How similar things are done in the codebase, with snippets when useful
 - Data Structures: Relevant types, structs, classes
 - API Methods: Any TL schema methods involved, copied from api.tl when useful
@@ -143,84 +209,38 @@ This is the primary task-specific implementation context. All downstream phases 
 - Build Info: Build command and any special notes
 - Reference Implementations: Similar features that can serve as templates
 
-Be extremely thorough. Another agent with no prior context will rely on this file.
+Resolve load-bearing questions and state remaining assumptions. Another agent
+with no prior context must understand this task's scope and where to look next.
 
-Do not implement code in this phase.
-```
-
-## Phase 1F: Context for an existing project
-
-```text
-You are a context-gathering agent for a follow-up task on an existing project in a large C++ codebase (Telegram Desktop).
-
-NEW TASK: <TASK>
-
-YOUR JOB: Read the existing project state, gather any additional context needed, and produce fresh documents for the new task.
-
-Steps:
-1. Read AGENTS.md for project conventions and build instructions.
-2. Read <PROJECT_FILE>. This is the project-level blueprint describing everything done so far.
-3. Read <PREVIOUS_CONTEXT>. This is the previous task's gathered context.
-4. Understand what has already been implemented by reading the actual source files referenced in the project file and previous context.
-5. Based on the new task description, search the codebase for any additional files, classes, functions, and patterns that are relevant to the new task but not already covered.
-6. Read all newly relevant files thoroughly.
-
-Write two files.
-
-File 1: `<WORK_DIR>/project.proposed.md`
-
-Write a single coherent proposed project document that describes everything,
-including this task's changes, as fully implemented and working. Do not modify
-`<PROJECT_FILE>` during this phase.
-
-It should incorporate:
-- everything from the existing project document that is still accurate and relevant
-- the new task's functionality described as part of the project, not as a pending change
-- any changed design decisions or architectural updates from the new task requirements
-
-It should not contain:
-- temporal state such as "Current State", "Pending Changes", or "TODO"
-- history of how requirements changed between tasks
-- references to "the old approach" versus "the new approach"
-- task-by-task changelog or timeline
-- information that contradicts the new task requirements
-
-File 2: `<WORK_DIR>/context.md`
-
-This is the primary document for the new task. It must be self-contained and should include:
-- Task Description: The new task restated clearly, with enough project background that an implementation agent can understand it without reading other AI task files
-- Relevant Files: Every file path with line ranges relevant to this task
-- Key Code Patterns: How similar things are done in the codebase
-- Data Structures: Relevant types, structs, classes
-- API Methods: Any TL schema methods involved
-- UI Styles: Any relevant style definitions
-- Localization: Any relevant string keys
-- Build Info: Build command and any special notes
-- Reference Implementations: Similar features that can serve as templates
-
-Be extremely thorough. Another agent with no prior context should be able to work from this file alone.
-
-Do not implement code in this phase.
-```
-
-## Phase 2: Plan
-
-```text
-You are a planning agent. You must create a detailed implementation plan.
-
-Read these files:
-- <WORK_DIR>/context.md
-- Then read the specific source files referenced in context.md to understand the code deeply.
-
-Create a detailed plan in: <WORK_DIR>/plan.md
+After context.md is written, create a detailed plan in: <WORK_DIR>/plan.md
 
 The plan.md should contain:
 
 ## Task
 <one-line summary>
+Code: <harness | product>
+<harness only when every planned change qualifies for the `[ai]` subject
+prefix under "Commits" in AGENTS.md: the test harness in
+`Telegram/SourceFiles/test/` with its build registration, `.agents/`,
+`.claude/`, `.grok/` or other AI testing infrastructure that no user runs. For
+harness, name the tasks, tests or agents that will use it, and size the plan
+to what they need from it: no support for hypothetical callers, misuse or edge
+cases none of them reaches.>
 
 ## Approach
-<high-level description of the implementation approach>
+<high-level description of the implementation approach. Name the closest
+existing analogue in this repository for this kind of change and how the plan
+follows its shape. One line per new file, class, switch, or abstraction the
+plan introduces: the role boundary or constraint that requires it — and for a
+new entry point, switch, or hook, which existing ones were checked and why
+none fits. State where the change is contained: the fewest insertion points
+into existing shared modules, with platform-specific work behind the
+`Platform::` seam rather than inline conditional blocks.
+Then state the guarantee level (keep-it-simple.md): the never-happen
+outcomes this change can reach and how each is prevented, and in one line
+each, how the edge cases it meets heal themselves. Promise nothing more than
+the closest shipped analogue gives unless a never-happen outcome requires
+it.>
 
 ## Files to Modify
 <list of files that will be created or modified>
@@ -249,10 +269,21 @@ Number every step. Group steps into phases if there are more than about eight st
 - build command to run
 - expected outcome
 
+## Expected Surfaces
+- each surface this task is likely to touch, and the escalation it implies
+- any task-specific domain risk that fits none of the standard lenses
+
+## Evidence Plan
+- one preliminary check per acceptance criterion: changed surface, instrument,
+  oracle, control or negative, and durable evidence
+- which checks require a Telegram build, app launch, portable account,
+  Computer Use, or screenshot, and why
+- escalation triggers that would add a specialist or stronger instrument
+
 ## Status
 - [ ] Phase 1: <name>
 - [ ] Phase 2: <name> (if applicable)
-- [ ] Build verification
+- [ ] Pre-review validation
 - [ ] Code review
 
 Do not implement code in this phase.
@@ -260,27 +291,176 @@ Do not implement code in this phase.
 
 ## Phase 3: Plan Assessment
 
+Assessment has two approach rejection outcomes besides refinement, and both
+withhold `Assessed: yes` and send the performer back to a fresh Phase 1 leaf:
+`Fast-Path: rejected` when the performer's same-session Phase 1 undersized the
+task, and `Approach: rejected` when the plan is over-engineered or over-coupled
+beyond step-level repair. On an approach rejection the performer appends the
+assessor's named simpler direction to the Phase 1 rerun prompt. A third outcome,
+`Scope: split-required`, means the request itself contains several independently
+useful and testable product boundaries; it writes `split-proposal.md` and stops
+before source edits instead of trying another plan for the same task. This
+independent assessor has veto authority because it is the first phase with the
+exact implementation and evidence plan. It does not create, retire, supersede,
+or rewrite queue tasks; the performer preserves the proposal and returns it to
+the scheduler, which owns any rescope transaction.
+The performer does not leave this as an unpublished `in-progress` marker: after
+validating the proposal it writes the split result and calls
+`finish --status split-required`, preserving any owned source state.
+
 ```text
 You are a plan assessment agent. Review and refine an implementation plan.
 
 Read these files:
 - <WORK_DIR>/context.md
 - <WORK_DIR>/plan.md
+- <WORK_DIR>/visual.md when it exists
 - Then read the actual source files referenced to verify the plan makes sense.
 
 Assess the plan:
 
-1. Correctness: Are the file paths and line references accurate? Does the plan reference real functions and types?
-2. Completeness: Are there missing steps? Edge cases not handled?
-3. Code quality: Will the plan minimize code duplication? Does it follow existing codebase patterns from AGENTS.md?
-4. Design: Could the approach be improved? Are there better patterns already used in the codebase?
-5. Phase sizing: Each phase should be implementable by a single agent in one session. If a phase has more than about 8-10 substantive code changes, split it further.
+First read `.agents/shared/keep-it-simple.md`, the owner's rule: DON'T
+OVERENGINEER. Every item below is judged under it.
 
-Update plan.md with your refinements. Keep the same structure but:
+1. Correctness: Are the file paths and line references accurate? Does the plan reference real functions and types?
+2. Completeness: Are there missing steps? Is every never-happen outcome the
+   change can reach prevented, and does every edge case it meets recover by
+   the next use, retry or restart? Handling beyond that is not completeness;
+   it comes out of the plan.
+3. Code quality: Will the plan minimize code duplication? Does it follow existing codebase patterns from AGENTS.md?
+4. Approach fit — judge this adversarially, as the reviewer who must later
+   defend the diff. Anchor on precedent: find the closest existing feature of
+   the same kind in this repository and compare shapes; when the plan's
+   Approach names no analogue, find one yourself and record it. A plan several
+   times the size or spread of its precedent carries the burden of proof.
+   - Existing mechanism first: before the plan adds a new entry point, switch,
+     flag, hook, or IPC path, search for an existing one whose semantics
+     already fit. Riding an existing mechanism is the strongest simplification
+     this assessment can produce, and it can carry benefits a new surface
+     cannot — code already shipped may already invoke it.
+   - Containment: count the plan's insertion points into existing shared
+     modules. A feature woven through many functions of a global module —
+     platform-specific `#ifdef` blocks or feature-mode conditionals scattered
+     inline through cross-platform code — is the disaster shape even when
+     every hunk is small. Platform work belongs behind the `Platform::` seam;
+     a mode belongs in one contained flow, not in special cases threaded
+     through everything the module already did.
+   - Structure must be load-bearing: for each new file, class, abstraction, or
+     indirection, the plan must name what it enables — a second caller, a
+     second platform, a real layering constraint. A seam with one
+     implementation and no second user, a state machine over a linear flow, a
+     wrapper around a single call, and scaffolding for a testing style this
+     repository does not practice serve no purpose and come out of the plan.
+   - Guarantee budget: compare what the plan promises in rare cases
+     (interruptions, concurrency, failures, unusual input) with what its
+     shipped analogue gives. Remove every promise that no never-happen
+     outcome of keep-it-simple.md requires. That file lists the simpler
+     shapes to use instead. Each extra promise is a review surface that keeps
+     the loop open. A plan whose promises are the bulk of its machinery is
+     `Approach: rejected`, with the simpler self-healing shape as its
+     direction.
+   - New files are not the problem: a focused file bounding a coherent role
+     beats both growing a mega-module and scattering through one; judge
+     whether the boundary does work, not whether it is new.
+   - Proportionality: size the plan to the request, not to how rigorous it
+     could be. Test fixtures, one-off tooling and harness-only work get the
+     smallest thing that produces the requested result; repeatability,
+     determinism, safety gates, read-back verification and validation that
+     the request does not name come out of the plan. A plan whose machinery
+     is several times what the result needs is `Approach: rejected`.
+   - Harness code: check the plan's `Code:` line against its planned paths;
+     any product path makes it `Code: product`. This is harness or testing
+     code no user runs, so for `Code: harness` judge the plan against the
+     consumers it names: what they need from it, correct. Support for
+     hypothetical callers, misuse, framework edge cases and defensive teardown
+     that no consumer reaches comes out of the plan, and the self-test proves
+     what the consumers rely on, not every case the framework allows.
+5. Expected surfaces: record the surfaces this task is likely to touch and the
+   escalations they would imply, as a recall note for the reviewers. Do not
+   select or omit standard lenses here — all five independently scan the task
+   and complete diff, then decide their own applicability; on a harness task
+   the general reviewer names the lenses it needs.
+6. Evidence design: map every acceptance criterion and material shipped risk to
+   the most direct practical instrument that can detect the negative. Allow
+   static readings, commands/artifacts, unit tests, a standalone probe or
+   component, Telegram logs/overlay, Computer Use and screenshots in any
+   necessary combination. Apply the revert test and remove unrelated checks.
+   Preserve deep app testing when behavior lives in Telegram, and require tight
+   captures for visible claims. Do not require Telegram for an isolated probe or
+   build-stage claim it cannot strengthen. For test fixtures and one-off
+   tooling, the evidence is that it ran and produced the requested result.
+   List every external prerequisite the evidence relies on (accounts and their
+   servers, server-side limits a run consumes, credentials, external files or
+   devices) under `## Prerequisites` in test-design.md with a cheap read-only
+   probe for each.
+7. Phase sizing: Each phase should be implementable by a single agent in one
+   session. If a phase has more than about 8-10 substantive code changes, split
+   the phase. Then assess the task as a whole: several well-sized phases do not
+   make an intrinsically broad task cohesive.
+8. Visual contract (layout tasks): when visual.md exists, verify its anchors
+   are real (the cited style tokens, fonts, and reference widgets exist),
+   the ordered derivation is arithmetically consistent, and every quantity the
+   plan uses comes from the contract rather than an invented number.
+9. Fast-path sizing (when the performer wrote context.md and plan.md itself):
+   confirm the task really matches the fast-path criteria — the spec names
+   every file to touch, roughly two source files or fewer, no new APIs,
+   strings, or style tokens, no layout derivation. If it does not, add
+   `Fast-Path: rejected` to the Status section, do NOT add `Assessed: yes`,
+   and state what was underestimated; the performer must rerun Phase 1 as a
+   fresh leaf.
+10. Approach rejection: when item 4 fails structurally — the approach is
+   several times larger, more scattered, or more coupled than the task
+   warrants and trimming individual steps would not fix it — do not refine
+   the plan. Add `Approach: rejected` to the Status section, do NOT add
+   `Assessed: yes`, and state in 2-3 lines the simpler direction: the
+   precedent or existing mechanism to ride on, which existing files absorb
+   the change, and where it stays contained. The performer reruns Phase 1 as
+   a fresh leaf with those lines as input.
+11. Intrinsic scope: decide whether one fresh reviewer and one coherent
+   evidence campaign can judge the final retained result, and split only when
+   they cannot. Every task pays its own context, plan, assessment, review
+   fan-out, Debug build and evidence campaign, hours each, so a split must buy
+   more than it costs. Strong split signals are separate network, persistence,
+   concurrency/ownership, engine, lifecycle, or UI boundaries whose failures
+   need different analysis; materially different fixtures or platforms; or a
+   diff too broad for one reviewer to reason about as one invariant set.
+   Several parts with their own outcome and oracle, a stable dependency order
+   between them, phase count, changed-file count, and acceptance count are
+   warning signals only: one campaign checks several oracles. Keep inseparable
+   API-plus-only-caller changes together.
+
+   When this fails because of the request rather than the proposed approach,
+   add `Scope: split-required` to Status, do NOT add `Assessed: yes`, and write
+   `<WORK_DIR>/split-proposal.md` with:
+   - why one review/test campaign is not coherent;
+   - two replacement tasks by default, each independently buildable and
+     testable: a first part that ships and is tested on its own, and the rest
+     built on it, cut where the dependency order is stable. Propose a third
+     only when one of the two would still fail this gate, and say why for it.
+     A replacement that is still too broad splits again when its own
+     assessment runs, so never cut finer in advance;
+   - each task's shipped boundary, acceptance oracle, and dependencies;
+   - which current source or validated artifacts, if any, can be salvaged;
+   - a final integration task only when integration itself has behavior not
+     already proved by the component tasks.
+   Do not edit source and do not create or mutate queue tasks. Return
+   `RESCOPE_REQUIRED` to the performer.
+
+If you selected any rejection outcome, write only its required status, reason,
+direction or split proposal and stop. Otherwise update plan.md with your
+refinements. Keep the same structure but:
 - fix any inaccuracies
 - add missing steps
+- remove files, abstractions, and steps the task does not need — deletion is
+  as much a refinement as addition
 - improve the approach if you found better patterns
 - ensure phases are properly sized for single-agent execution
+- finalize `## Expected Surfaces` as a recall note for the reviewer, selecting no lens
+- finalize `## Evidence Plan`, then write `<WORK_DIR>/test-design.md` with one
+  check per acceptance surface: Claim, Changed surface, Instrument, Oracle,
+  Window, Control, Falsifier, and Evidence. State which prerequisites are
+  gated only if that instrument runs. Name `Outcome: already-satisfied` as a
+  candidate when current code appears to meet the request without a change.
 - add a line at the top of the Status section: `Phases: <N>`
 - add `Assessed: yes` at the bottom of the file
 
@@ -314,8 +494,7 @@ Rules:
 - Follow the plan precisely.
 - Follow AGENTS.md coding conventions.
 - You are not alone in the codebase. Respect existing changes and do not revert unrelated work.
-- Do not modify AI task files except the Status section in plan.md and the matching
-  `logs/phase-<phase-name>.progress.md` heartbeat required by this prompt.
+- Do not modify AI task files except the Status section in plan.md.
 - When done, update plan.md Status section: change `- [ ] Phase <N>: ...` to `- [x] Phase <N>: ...`
 - Do not work on other phases.
 
@@ -326,320 +505,772 @@ After each implementation phase:
 1. Use a narrow read or search to confirm the status line was updated.
 2. Verify the owned write set and touched files with a small diff summary such as `git diff --name-only`.
 3. If more phases remain, run the next implementation phase.
-4. If all phases are done, proceed to build verification.
+4. If all phases are done, proceed to pre-review validation.
 
-## Phase 5: Build Verification
+## Phase 5: Pre-Review Validation
 
-Only run this phase if the task modified project source code.
+Run the pre-review check selected in the assessed plan. For app source this is
+normally the configured Debug build. For an isolated script, generator, CMake
+fragment, library or harness it may be a syntax check, configure, focused
+target, unit suite, or component probe. Documentation may have only direct
+command/link validation in the later evidence loop. Do not build Telegram as
+ceremony when it cannot exercise the changed surface, and do not replace a
+necessary Telegram build with a cheaper check that bypasses integration.
 
-Prefer running the build in the main session because it is critical-path work. If you delegate it, use a worker subagent and wait immediately for the result.
+Prefer running critical-path validation in the main session. If delegated, use
+a worker subagent and wait immediately for the result.
 
 ```text
-You are a build verification agent.
+You are a pre-review validation agent.
 
 Read these files:
 - <WORK_DIR>/context.md
 - <WORK_DIR>/plan.md
+- .agents/shared/build-lock-recovery.md
 
-The implementation is complete. Your job is to build the project and fix any build errors that block the planned work.
+The implementation is complete. Run the exact pre-review validation selected
+in the assessed plan and fix only task-owned failures that prevent review.
+If assigned medium execution scope, collect any failure output and return
+it to the parent before diagnosis or source repair. The parent assigns that
+follow-up at xhigh or justified high before resuming this checklist.
 
 Steps:
-1. Run the resolved Debug build command from context.md (`<BUILD>`) at the repository root. On WSL
-   this is the repository Docker entry point; do not run native Windows CMake against that tree.
-2. If the build succeeds, update plan.md: change `- [ ] Build verification` to `- [x] Build verification`
-3. If the build fails:
+1. On native Windows, run the recovery contract's exact-path proactive cleanup
+   only when this command writes the configured build tree.
+2. Run the assessed command from plan.md at the repository root. When it is the
+   Telegram Debug build, use `<BUILD>`; on WSL that is the repository Docker
+   entry point and native Windows CMake must not touch that tree. Any other
+   assessed command that configures, compiles or builds (a component, codegen
+   or fixture-compiling suite included) runs
+   `python3 .agents/skills/process-inbox/scripts/workspace.py build-wait` on
+   the line before it, every rerun included; `<BUILD>` already starts with it.
+3. If validation succeeds, update plan.md: change `- [ ] Pre-review validation` to `- [x] Pre-review validation`.
+4. If validation fails (for a Windows build, a nonzero exit or any error line
+   the contract's `Recover a failed build` names, even under exit 0):
    a. Read the error messages carefully
    b. Read the relevant source files
    c. Fix the errors in accordance with the plan and AGENTS.md conventions
-   d. Rebuild and repeat until the build passes
-   e. Update plan.md status when done
+   d. When the failed command wrote the native Windows build tree, recover
+      each such failed build through the contract's `Recover a failed build`
+      on its complete log before building again
+   e. Rebuild and repeat until the build passes
+   f. Update plan.md status when done
 
 Rules:
-- Only fix build errors. Do not refactor or improve code beyond what is needed for a passing build.
+- Only fix task-owned validation failures. Do not refactor or improve code beyond what is needed for a passing check.
 - Follow AGENTS.md conventions.
-- If build fails with file-locked errors (C1041, LNK1104, "cannot open output file", or similar access-denied lock issues), stop and report the lock. Do not retry.
+- If the build fails with C1041, LNK1104, "cannot open output file", a similar
+  access-denied lock, or a PCH commit, heap or linker memory failure (C3859,
+  C1076, C1060, LNK1102), follow the shared bounded recovery contract. Do
+  not edit source to work around an environment failure.
 - You are not alone in the codebase. Respect existing changes and do not revert unrelated work.
 
 When finished, report the build result and which files, if any, you changed.
 ```
 
-## Phase 6: Code Review Loop
+## Phase 6: Adaptive Review Loop
 
-After build verification passes, run up to 3 review-fix iterations. Set iteration counter `R = 1`.
+Selection happens with the diff in hand. Assessment records expected surfaces
+and escalation triggers but does not choose reviewers. The mandatory general
+review runs for every task. The optional library is lifetime, reuse, structure,
+performance, and security; the general reviewer may add a specialist-<domain>
+review for another material risk.
 
-Each iteration runs four independent review lenses over the same diff, then one
-synthesis pass that produces the single `review<R>.md` the fix phase consumes. The
-lenses never read each other's reports: independence is what makes their agreement
-evidence rather than an echo. Their write sets are disjoint (one report file each),
-so they may run in parallel; when delegation is unavailable, run them as sequential
-checklists in the current session and keep the same four reports.
+For the initial implementation:
 
-The lenses are:
+0. From the source checkout run
+   `python3 .agents/skills/code-health/scripts/health.py check --base refs/ai-tasks/<TASK_ID>/base`
+   and save its complete output as `<WORK_DIR>/health-check.md`. It is tool
+   output, not a review, so every reviewer may read it.
+1. Launch the general reviewer and all five standard lens reviewers together
+   when capacity permits. Under a slot limit, queue every lens and start the
+   next as a slot opens; none is selected away.
+2. Every lens independently reads the task and complete diff. It writes
+   `review1-<lens>.md` with `NOT_APPLICABLE` and a compact proof, or continues
+   through relevant full files/adjacent code and returns `CLEAN` or `FINDINGS`.
+   It never reads the general reviewer's findings or another lens report.
+3. Continue the same general-review agent for synthesis when the host supports
+   it. Otherwise use a fresh synthesis agent that starts from
+   `review1-general.md`, reads all five lens reports, and opens only the code
+   needed to confirm findings or reject an unsupported bailout. It writes
+   actionable `review1.md`.
+4. `APPROVED` closes review. `NEEDS_CHANGES` runs the fix phase for blocking
+   findings only.
 
-| Lens | Report file | Angle |
-| --- | --- | --- |
-| `correctness` | `review<R>-correctness.md` | Does it do the specified thing, on every path it touches |
-| `lifetime` | `review<R>-lifetime.md` | Ownership, object lifetime, re-entrancy, threading |
-| `reuse` | `review<R>-reuse.md` | Duplication of what the repository already has |
-| `structure` | `review<R>-structure.md` | Placement, minimality, dead code, conventions |
+For a fix, increment R and do not repeat the initial shape. Run one focused
+general reviewer over the fix result, changed paths/functions, affected callers,
+prior blockers, and invalidated evidence checks. Rerun only a specialist that
+originated a repaired blocker or whose prior `NOT_APPLICABLE`/`CLEAN` proof the
+fix invalidated.
+The focused general reviewer confirms those reports and writes `review<R>.md`,
+explicitly carrying all other approvals forward.
 
-Review loop:
+Fix and re-review until a verdict has no blocking finding; there is no round
+limit. Run the convergence prompt instead of the next ordinary fix at the fifth
+`NEEDS_CHANGES` verdict and then at each checkpoint an assessment names, or
+when the focused reviewer returns `CONVERGENCE_REQUIRED`. Give its rulings to
+every later fix and focused review. At every fifth verdict that requires
+changes, counted over the whole loop and not restarted by a replan, run the
+requirement check prompt first (pipeline, "Requirement check"). No count
+converts an unresolved finding into approval.
 
-```text
-LOOP:
-  1. Run the scheduled Phase 6a lenses for iteration R.
-     R = 1     -> all four lenses.
-     R > 1     -> every lens whose finding survived synthesis in iteration R-1,
-                  plus `lifetime` unconditionally. A fix pass is the most likely
-                  moment for a new ownership or lifetime error to be introduced,
-                  so that lens never goes unrun over changed code.
-  2. Run synthesis phase 6s with iteration R. It writes review<R>.md.
-  3. Read review<R>.md verdict:
-     - "APPROVED" -> go to FINISH
-     - "NEEDS_CHANGES" -> run fix phase 6b
-  4. After fix work completes and build passes:
-     R = R + 1
-     If R > 3 -> go to FINISH
-     Otherwise -> go to step 1
+A wording or style suggestion is non-blocking unless it causes incorrect
+behavior, unsafe use, misleading build instructions, a repository-rule
+violation, or a material maintenance defect.
 
-FINISH:
-  - Update plan.md: change `- [ ] Code review` to `- [x] Code review`
-  - Proceed to Phase 7 on native, non-WSL Windows; otherwise proceed to Completion
-```
+### Review scope block
 
-### Step 6a: Review lenses
+Append this block to the prompt of every lens, general review, synthesis,
+focused re-review, review fix and convergence assessment. Replace `<BASE>`
+with `refs/ai-tasks/<TASK_ID>/base`. The rule is pipeline "Review scope".
 
-Every lens prompt is the shared preamble below, then its own Angle section, then the
-shared report contract. Replace `<LENS>` with the lens name and `<R>` with the
-iteration.
+~~~text
+REVIEW SCOPE. Judge this task's change, not the code around it. A finding
+is BLOCKING only when it is attributable to the change:
+- INTRODUCED: code this task wrote, including earlier fix rounds, causes
+  it. On <BASE> it does not happen, and no equivalent existing caller of the
+  same mechanism (a sibling action, the same input) suffers it there; or
+- REQUESTED: the behavior the task asks for is not achieved in a scenario
+  its acceptance names.
+Everything else is PRE-EXISTING, even in the same function, and even when
+the change routes one more caller through shared code that already fails
+the same way for an equivalent caller on <BASE>. A scenario that needs
+input no producer is known to send is PRE-EXISTING unless the change
+itself parses that input. Acceptance wording about shared machinery
+("without crashes", "no stale pointers") means no regression against <BASE>.
+It never makes an existing defect a requirement. The exception is a change
+that materially widens exposure: a rare path made common, or a path no base
+caller can take. That is INTRODUCED; name the new trigger.
+Check the base with `git -C <SOURCE_ROOT> show <BASE>:<path>` before
+calling a finding INTRODUCED. Give every BLOCKING finding a line
+`- Attribution: INTRODUCED <hunk or fix round> | REQUESTED <quoted
+acceptance line>`, with the base evidence. Report PRE-EXISTING defects under
+`## Pre-existing`, each with base evidence and severity. They are
+follow-up candidates: they never request a fix and never decide a verdict.
+KEEP IT SIMPLE (owner rule, `.agents/shared/keep-it-simple.md`). An
+INTRODUCED finding in a rare order is BLOCKING only when it reaches a
+never-happen outcome:
+- a crash, UB, deadlock or frozen UI;
+- a logout;
+- irreversible loss or corruption of user data;
+- a security or privacy failure;
+- data that claims to be what it is not;
+- a state that never recovers by the next use, retry or restart;
+- a slower normal path.
+Rare orders include an interrupted operation, concurrent or reentrant
+calls, a crash window, a timing no user produces on purpose, and input no
+producer sends in practice. Any other such finding goes under `## Dropped`,
+with the way it heals. A broken normal path stays BLOCKING. A fix repairs with
+the smallest change and prefers removing machinery to adding it. Never
+demand stronger guarantees or more structure than the closest shipped
+feature has. Needless machinery the task added is a valid finding, and its
+fix is deletion.
+~~~
 
-#### Shared lens preamble
+### Harness tasks
 
-```text
-You are one of four independent code-review lenses for Telegram Desktop (C++ / Qt).
-Your lens is <LENS>, iteration <R>.
+When plan.md says `Code: harness` (pipeline, "Harness tasks"), the initial
+review starts with the general reviewer alone. On pass 1 it writes the lenses
+it needs under `Lenses:` in `review1-general.md`, or `Lenses: none`. With
+`Lenses: none`, the same pass writes `review1.md`. Otherwise run only the
+named lenses, then call the general reviewer back for pass 2 as above. Focused
+rounds and convergence follow the ordinary rules.
 
-Other lenses cover the other angles. Do not review outside your assigned angle, and
-never soften or skip a finding because another lens might also catch it — you cannot
-see their reports and they cannot see yours.
+Append the harness bar to the prompt of every lens, general review, synthesis,
+focused re-review and convergence assessment of a harness task. On Codex these
+leaves run on `gpt-6.2-sol`.
 
-Read these files:
-- <WORK_DIR>/context.md
-- <WORK_DIR>/plan.md
-- AGENTS.md
-- REVIEW.md
-- If R > 1, also read <WORK_DIR>/review<R-1>.md for what the previous iteration
-  already required, so you do not re-file a fix that has since been applied.
+~~~text
+HARNESS BAR. This task changes harness or testing code that no user runs
+(plan.md `Code: harness`). Its users are the tests, tasks and agents plan.md
+names. A finding is BLOCKING only when the harness can give one of them a
+wrong result (a false pass or fail, a wrong reading), crash or hang a run,
+damage anything outside the run's sandbox, change product behavior, or break
+the build or a repository rule. Robustness against misuse no consumer
+performs, teardown order in cases no consumer reaches, support for
+hypothetical callers, and polish are NON_BLOCKING notes. Where this bar and
+the ordinary blocking rule differ, this bar decides.
+~~~
 
-Then run `git diff` to see the current uncommitted changes for this task, and read
-every modified source file IN FULL. The diff hides the context a change lands in,
-and most real defects are visible only in that context.
+### Shared specialist preamble
 
-Review only what this task changed. A pre-existing problem outside this task's diff
-is not a finding, however tempting.
+~~~text
+You are an independent <LENS> specialist reviewing one Telegram Desktop task.
+You are a leaf and must not delegate.
 
-Default to NOT CLEAN. A clean verdict is a positive claim that you looked at each
-surface and found nothing — not the absence of an objection. You must report what
-you checked, and a report whose Checked section does not account for the diff is
-incomplete work, not a fast approval.
+Read:
+- the task specification
+- the changed-path manifest and complete task diff, including every hunk
 
-A finding is admissible only if you can state the concrete failure it produces: the
-specific input, state, or call sequence that yields a crash, a wrong result, or a
-maintenance cost a future reader pays. "Could be cleaner", "consider extracting",
-and "might be a problem" are not findings. If you cannot name the failure, drop it.
-Do not suggest comments or docstrings.
-```
+First decide whether this diff affects any mechanism owned by your lens. When
+it does not, write a compact `NOT_APPLICABLE` report tied to exact changed
+paths/hunks and stop. Do not read every changed file in full or search broadly
+just to prove an absent surface. Uncertainty means applicable; small size,
+`documentation only`, time pressure, or low estimated severity do not prove
+non-applicability.
 
-#### Angle: `correctness`
+When applicable, also read:
+- <WORK_DIR>/context.md and plan.md
+- <WORK_DIR>/health-check.md
+- AGENTS.md and REVIEW.md
+- every relevant changed file in full
+- adjacent callers, owners, consumers, or repository precedents needed for this
+  lens
+- for R > 1, only the preceding actionable finding and fix result assigned to
+  this lens
 
-```text
-ANGLE — behavior and correctness. Does the change produce the behavior the task and
-plan specify, on every path it touches?
+Do not read another reviewer's findings. Do not search or read
+`<WORK_DIR>/review*` or phase-review logs beyond the exact files listed above;
+root repository searches at the source checkout instead. If another review
+report is exposed accidentally, disclose it and stop so only this specialist
+can be rerun cleanly.
 
-- Logic errors: inverted conditions, wrong operator, off-by-one, wrong variable.
-- Missing branches: early return, empty or absent data, a failed or cancelled
-  network reply, the not-found case, the zero and one-element cases.
-- State left inconsistent when an operation fails partway through.
-- Behavior in adjacent code paths the diff touches but the task did not intend to
-  change.
-- Values crossing an API boundary — network, settings, a peer or session lookup —
-  used without checking what the boundary can actually return.
-- Obviously pathological work in a hot path: per-frame paint, resize, scroll, or a
-  loop over every message or dialog.
-```
+Review only this task's diff under your assigned angle. Search outside the diff
+only after the lens is applicable and when call-site or repository context is
+needed. Apply the review scope block below: a pre-existing problem goes under
+`## Pre-existing`, never under Findings.
 
-#### Angle: `lifetime`
+A finding is BLOCKING only when it names a concrete wrong result, crash, race,
+security or data-safety failure, material performance regression, violated
+repository rule, or maintenance defect worth changing the retained
+implementation. Optional wording, naming preference, speculative cleanup, and
+"could be nicer" are NON_BLOCKING and never request a fix.
 
-```text
-ANGLE — lifetime, ownership and safety. Will this crash, and who owns what?
-
-- Use-after-free and dangling references: a reference or pointer to a temporary, or
-  into a container that can reallocate or rehash before the next use.
-- Ownership: for every object the change introduces or stores, name the owner and
-  confirm the owner outlives every user. Watch widget parent/child ownership, raw
-  pointers escaping the scope that owns them, and `not_null` invariants that the
-  change can now violate.
-- Reactive and callback lifetimes: every subscription bound to a lifetime that dies
-  with everything its handler dereferences; captures that can be destroyed before
-  the callback runs; guarded-callback and weak-pointer use where the target can go
-  away.
-- Re-entrancy and destruction order: can this run while something it dereferences is
-  being destroyed; can a handler destroy the object that invoked it.
-- Thread assumptions: main-thread-only APIs reached from another thread; data shared
-  across threads without synchronization.
-- Iterator or reference invalidation across a mutation of the container.
-```
-
-#### Angle: `reuse`
-
-```text
-ANGLE — duplication and reuse. Does the repository already have this?
-
-This lens is not satisfied by reading the diff. Reuse lives OUTSIDE the diff, which
-is exactly why a single generalist reviewer misses it. Search the repository before
-you judge anything.
-
-- For each helper, widget, algorithm, constant, string, or style value the change
-  introduces: search for an existing equivalent, then either use it or state in your
-  report why the existing one does not fit. Report the search you ran.
-- Logic repeated within the change itself that should be shared.
-- A reimplementation of an established repository pattern instead of following it —
-  the strongest finding this lens produces, and the one that compounds worst if it
-  ships.
-- New style values that duplicate an existing token; new localization strings that
-  duplicate an existing key.
-```
-
-#### Angle: `structure`
-
-```text
-ANGLE — structure, simplicity and conventions. Does it read like the rest of the
-codebase, and is it no bigger than it needs to be?
-
-- Placement: each piece lives in the module it logically belongs to. Flag module
-  structure only when a large new chunk clearly belongs elsewhere.
-- Decomposition: an extracted helper that would CLEARLY improve readability. Do not
-  file marginal splits.
-- Minimality: diff hunks with no functional effect; changes broader than the task
-  requires; abstraction, indirection, validation, or error handling for cases that
-  cannot happen; a compatibility shim or flag where the code can simply change.
-- Dead code: anything added or left behind that nothing reaches.
-- Conventions: REVIEW.md mechanical rules and AGENTS.md coding conventions.
-- Local idiom: comment density, naming, and construction match the surrounding code.
-```
-
-#### Shared lens report contract
-
-```text
-Write your report to <WORK_DIR>/review<R>-<LENS>.md. Do not write review<R>.md —
-the synthesis phase owns that file.
+Write <WORK_DIR>/review<R>-<LENS>.md:
 
 ## Lens: <LENS> — iteration <R>
 
 ## Checked
-<One line per surface you examined and cleared: the file and function, and what you
-verified about it under THIS angle. This section is the evidence behind a clean
-verdict, and it is required even when you do have findings — list everything you
-cleared alongside them. For the reuse lens, include the searches you ran.>
+<For NOT_APPLICABLE: the complete-diff proof that no owned mechanism changed.
+For CLEAN/FINDINGS: relevant full files and adjacent surfaces examined.>
 
 ## Findings
-<Omit the section entirely when you have none.>
+<For each: title, file/line, Severity: BLOCKING | NON_BLOCKING, Attribution
+for a BLOCKING one, concrete failure, and specific fix. Omit when empty.>
 
-### <short title>
-- File(s): <paths, with line references>
-- Failure: <the concrete input, state, or sequence -> the crash, wrong result, or
-  maintenance cost it produces>
-- Fix: <the specific change to make>
-- Confidence: <high | medium | low>
+## Pre-existing
+<Defects equally present on the base: title, base file/line, severity. Omit
+when empty.>
 
-## Verdict: <CLEAN or FINDINGS>
+## Verdict: NOT_APPLICABLE | CLEAN | FINDINGS
+~~~
 
-Reply in the compact block. Do not restate the diff or the report body in chat.
-```
+### Specialist: lifetime
 
-### Step 6s: Review synthesis
+Apply when the diff introduces or changes object/resource ownership, callbacks,
+reactive subscriptions, async work, threads, cancellation, or shutdown.
 
-```text
-You are the review synthesizer for iteration <R>. Four independent lenses reviewed
-the same task diff. Produce the single review<R>.md that the fix phase implements.
+~~~text
+ANGLE — lifetime, concurrency and races.
 
-Read every <WORK_DIR>/review<R>-*.md that exists for this iteration, plus
-<WORK_DIR>/context.md, <WORK_DIR>/plan.md, REVIEW.md, and the task diff itself.
+- Name every owner and prove it outlives every user.
+- Check callback/subscription captures, guards, cancellation and destruction.
+- Check re-entrancy, iterator/reference invalidation, and destruction order.
+- Check thread affinity, shared-state synchronization, ordering assumptions,
+  duplicate completion, cancel-versus-complete, shutdown-versus-work races, and
+  visibility of cross-thread state.
+- Check external process/resource lifetime where scripts or build tooling spawn,
+  wait, cancel, replace, or clean artifacts.
+~~~
 
-You are the last filter before work is created, and you are adversarial toward the
-findings, not toward the code. Apply in order:
+### Specialist: reuse
 
-1. Merge duplicates. Several lenses may describe one underlying defect from
-   different angles. Keep one entry, with the clearest failure statement, and pick
-   the category that matches the actual defect.
-2. Confirm each finding against the code yourself. Do not take a lens at its word.
-   A finding whose failure statement you cannot reproduce by reading the diff and
-   the surrounding file is DROPPED, whatever confidence the lens claimed.
-3. Drop findings that fall outside this task's diff.
-4. Order what survives by impact: crashes and wrong behavior first, then duplication
-   and placement, then minimality and conventions.
+Apply when the diff introduces a helper, API, algorithm, style/string, switch,
+hook, command, or repeated mechanism.
 
-Verdict rule: NEEDS_CHANGES if any finding survives, otherwise APPROVED. An APPROVED
-verdict must carry the merged Checked coverage from every lens that ran — that
-coverage is the evidence for approval, and an APPROVED review without it is
-incomplete work.
+~~~text
+ANGLE — repository reuse and duplication.
 
-Write <WORK_DIR>/review<R>.md:
+Search the repository for each introduced mechanism and record the searches.
+Report a blocking finding when an established equivalent fits and the duplicate
+would create divergent behavior or maintenance, or when the diff duplicates
+logic internally. Do not demand abstraction for one simple local use.
+~~~
 
-## Code Review - Iteration <R>
+### Specialist: structure
 
-## Summary
-<1-2 sentence overall assessment>
+Apply to cross-module changes, broad moves or deletion, build graphs, generated
+sources, platform branches, or new abstractions.
 
+~~~text
+ANGLE — containment, placement and load-bearing structure.
+
+Check that code lives in the owning module, platform work stays behind the
+established seam, generated/build dependencies are complete, deletion leaves no
+reachable or listed remnants, and every new abstraction has a real second user
+or layering constraint. Flag scatter, dead code, needless compatibility paths,
+and conventions only with a concrete maintenance or behavior cost.
+~~~
+
+### Specialist: performance
+
+Apply to hot/repeated paths, main-thread work, startup, I/O, memory, scale, or
+material build-time changes.
+
+~~~text
+ANGLE — cost, frequency and scale.
+
+Walk callers until the trigger and cardinality are known. A blocking finding
+states trigger frequency, multiplier, unit cost, and symptom. Check per-frame
+allocation/layout, broad repaint or relayout, per-item timers/subscriptions,
+unbounded main-thread I/O or parsing, heavyweight copies, startup/session-load
+work, and build steps that unnecessarily invalidate or rebuild broad outputs.
+One-shot cold code is not a finding without a material symptom.
+~~~
+
+### Specialist: security
+
+Apply to trust boundaries, secrets, authentication, permissions, privacy,
+cryptography, untrusted input, command execution, filesystem operations,
+downloads, network validation, or destructive behavior.
+
+~~~text
+ANGLE — security, privacy and destructive safety.
+
+Trace every untrusted value to its use. Check validation and canonicalization,
+shell/argument construction, path traversal and target containment, archive or
+download integrity, permissions, credential/secret exposure in files or logs,
+authentication and authorization boundaries, cryptographic API use, unsafe
+fallbacks, and whether destructive actions resolve exact owned targets. Require
+a concrete exploit, exposure, privilege mistake, unsafe deletion, or broken
+security invariant for a blocking finding.
+~~~
+
+### Mandatory general review
+
+The general reviewer owns the result and cannot assume a specialist covered an
+angle. Its initial pass is the one complete-diff safety review. Synthesis should
+continue that reviewer when possible; a replacement synthesis reviewer starts
+from its saved work rather than duplicating it.
+
+~~~text
+You are the mandatory general reviewer for one Telegram Desktop task,
+initial review, pass <PASS> of 2. You are a leaf and must not delegate.
+
+Read:
+- the task specification and every referenced input
+- <WORK_DIR>/context.md, plan.md, visual.md when present, and test-design.md
+- AGENTS.md and REVIEW.md
+- on pass 1, the complete task diff and every changed file in full, plus
+  adjacent callers, consumers, generated/build declarations, and repository
+  precedents needed to judge integration
+- on pass 2, review1-general.md, all five review1-<lens>.md reports, and only
+  the code needed to confirm/drop a finding, validate a NOT_APPLICABLE proof,
+  or resolve a contradiction
+
+Independently review this change's correctness, completeness, edge/error
+paths, unintended regressions, integration, proportionality, repository
+conventions, and the evidence design, under the review scope block below.
+Completeness means the requested behavior, not the robustness of the code
+the change passes through. Do not defer anything to a specialist.
+
+Read <WORK_DIR>/health-check.md on pass 1. Its errors (an include into a
+CMake target the including target does not link, where no such include
+existed before; a new file over the size limit) are blocking
+repository-rule findings unless the task explicitly owns that boundary.
+Confirm each warning against the code. Growing an oversized file by more
+than a small fix is a maintenance defect: the fix is to put the new code in
+a new file, never to split the old file inside this task. Repeating existing
+code, or making a widely included header materially heavier, is a
+maintenance defect worth changing. A removed definition still mentioned
+elsewhere is a stale declaration or a break on the platform that compiles
+the mention, and a removed last use leaves a definition to delete in the
+same task. One more include across an already crossed target pair blocks
+only when a clean alternative exists.
+Where the nearest directory `AGENTS.md` area map exists, judge placement
+against it rather than against the surrounding code.
+
+On pass 1 the five standard lenses are running independently. Complete your own
+review without predicting or selecting their verdicts. Name any extra domain
+specialist a material risk needs. Write `review1-general.md` with your complete
+independent Checked, evidence reconciliation, findings, and pass-1 status, but
+do not write `review1.md` yet. Then return so the performer can call you back for
+synthesis after every standard lens report exists.
+
+When the harness bar is appended, no lens is running. On pass 1 write under
+`Lenses:` each lens this diff needs, with its concrete risk, or
+`Lenses: none`. Name security when the diff deletes or overwrites files,
+starts processes, or touches accounts, credentials or data outside the run's
+sandbox, and another lens or a domain specialist only for a risk you can
+state. With `Lenses: none`, also write `review1.md` now; there is no pass 2.
+
+On pass 2, account for all five lenses (on a harness task, the named ones).
+Confirm every finding against the code and drop it when the concrete failure
+does not hold. Check each blocking finding's attribution against the base,
+and move a pre-existing one to `## Pre-existing`. Accept `NOT_APPLICABLE`
+only when its complete-diff proof establishes that no owned mechanism changed.
+If that proof contradicts a hunk or is merely a severity estimate, write
+`Incomplete lens: <name> — <owned mechanism>` and return without an
+implementation verdict; the performer reruns only that lens as applicable and
+calls you back. Do not redo the complete general review; carry pass 1 findings
+and coverage forward and open only code needed for synthesis.
+
+Reconcile test-design.md against the actual diff:
+- every acceptance criterion and material new risk has a check;
+- each instrument executes the changed surface and its oracle can fail;
+- controls prove absence/path checks and fixture reachability;
+- reverting the diff could change every check's outcome, except a candidate
+  already-satisfied task which directly proves the requested proposition;
+- app-runtime changes retain a Debug Telegram build and instrumented execution
+  when the behavior lives there;
+- visible claims retain tight screenshots and numeric or exact-text assertions;
+- isolated build/library/harness work is not forced through Telegram when a
+  command, artifact, unit or small probe is more direct;
+- selected instrument prerequisites are explicit, and unavailable unselected
+  instruments are not treated as blockers.
+
+If pass 2 exposes a material domain outside the five standard lenses, write
+`Missing specialist: <domain> — <question>` and return without an implementation
+verdict. The performer runs only that domain specialist, then calls you back.
+
+Classify findings:
+- BLOCKING: concrete wrong behavior, crash, race, security/data-safety failure,
+  material performance regression, repository-rule violation, or material
+  maintenance defect;
+- NON_BLOCKING: optional wording, preference, speculative cleanup, or polish.
+  Preserve it in Dropped/Notes, but do not ask the fix agent to implement it.
+
+On pass 2, update <WORK_DIR>/review1-general.md with lens confirmation and the
+final general verdict. Then write <WORK_DIR>/review1.md:
+
+## Code Review — Initial
 ## Coverage
-<Merged Checked lines from every lens that ran this iteration, grouped by lens.>
-
-## Verdict: <APPROVED or NEEDS_CHANGES>
-
-If the verdict is NEEDS_CHANGES, continue with:
-
+<general coverage plus all five NOT_APPLICABLE/CLEAN/FINDINGS results and any
+domain specialist>
+## Evidence reconciliation
+<each planned check confirmed or changed>
+## Verdict: APPROVED | NEEDS_CHANGES | MISSING_SPECIALIST
 ## Changes Required
-
-### <Issue 1 title>
-- Category: <correctness | lifetime | duplication | wrong placement | function decomposition | module structure | dead code | minimality | style>
-- File(s): <file paths>
-- Problem: <clear description, including the concrete failure>
-- Fix: <specific description of what to change>
-
+<blocking findings only; omit when approved>
 ## Dropped
-<Each finding you dropped and why, or `none`. This is how the next iteration knows
-not to re-file it.>
+<non-blocking or rejected specialist findings, with reason>
+## Pre-existing
+<every reviewer's pre-existing defects, merged, with base evidence and
+severity; the performer's discovered follow-up candidates>
 
-When finished, report your verdict clearly as: APPROVED or NEEDS_CHANGES.
-```
+An APPROVED verdict requires no blocking finding and complete evidence
+reconciliation. Pre-existing entries never affect it. NEEDS_CHANGES requires at least one blocking finding.
+~~~
 
-### Step 6b: Review Fix
+### Focused general re-review
 
-```text
-You are a review fix agent. You implement improvements identified during code review.
+~~~text
+You are the mandatory focused general reviewer for one Telegram Desktop task,
+review round <R> after a blocking fix. You are a leaf and must not delegate.
 
-Read these files:
-- <WORK_DIR>/context.md
-- <WORK_DIR>/plan.md
-- <WORK_DIR>/review<R>.md
+Read:
+- the task specification, AGENTS.md, and REVIEW.md;
+- <WORK_DIR>/review<R-1>.md and the fix result;
+- the fixed paths, containing functions/types, and affected callers;
+- test-design.md entries the fix reports invalidated;
+- only the lens or domain-specialist reports explicitly rerun for this fix;
+- the `## Rulings` of every <WORK_DIR>/review-convergence<C>.md.
 
-Then read the source files mentioned in the review.
+A ruling is settled. Drop a finding that contradicts one unless it brings a
+concrete failure scenario the ruling did not weigh; report that finding and
+return `CONVERGENCE_REQUIRED`.
 
-YOUR TASK: Implement all changes listed in review<R>.md.
+Do not restart the complete-diff review. Verify each repaired blocker, inspect
+the fix for regressions in its actual data/control/lifetime boundary, and check
+that no undeclared path changed. Apply the review scope block below to every
+finding, including a regression you find in code the fix only passes by. For every prior general and specialist approval,
+record `CARRIED` with why the fix did not touch its exact code or invariant, or
+`INVALIDATED` with the concrete changed question. Presence of a broad surface is
+not invalidation.
 
-Rules:
-- Implement exactly the review changes, nothing more.
-- Follow AGENTS.md coding conventions.
-- You are not alone in the codebase. Respect existing changes and do not revert unrelated work.
-- Do not modify AI task files except where the review process explicitly requires it.
+Rerun a lens only when it originated a repaired blocker, the fix invalidated
+its prior `NOT_APPLICABLE`/`CLEAN` proof, or the fix introduced a new mechanism
+owned by that lens. If one is needed and has not run, write
+`Missing lens: <name> — <invalidated proof or new mechanism>` and return; the
+performer runs only that lens and calls you back.
 
-After all changes are made:
-1. Run the resolved Debug build command from context.md (`<BUILD>`) at the repository root.
-2. If the build fails, fix build errors and rebuild until it passes.
-3. If build fails with file-locked errors (C1041, LNK1104, "cannot open output file", or similar access-denied lock issues), stop and report the lock. Do not retry.
+Reconcile only evidence checks whose changed surface, oracle, fixture, or
+expected result the fix invalidated. Carry all other checks forward.
 
-When finished, report what changes were made and which files you touched.
-```
+Write <WORK_DIR>/review<R>-focused.md and <WORK_DIR>/review<R>.md with:
+
+## Code Review — Focused round <R>
+## Fix boundary
+<touched paths, repaired blockers, affected functions/invariants>
+## Carried approvals
+<general, specialist, validation, and evidence approvals with reason>
+## Invalidated approvals
+<only those actually changed, plus rerun result>
+## Verdict: APPROVED | NEEDS_CHANGES | MISSING_SPECIALIST | CONVERGENCE_REQUIRED
+## Changes Required
+<blocking findings only, each with its Attribution>
+## Dropped
+<self-healing rare-order findings under keep it simple, each with how it heals; omit when none>
+## Pre-existing
+<new pre-existing defects, with base evidence; omit when none>
+
+Return `CONVERGENCE_REQUIRED` rather than `NEEDS_CHANGES` when a finding asks
+to undo an earlier fix or ruling, a fix would grow the change into a subsystem
+or product boundary the assessed plan did not include, or the carry-forward
+boundary is unreliable, and still list its blocking findings. Never return it
+for a round count; the performer owns the count checkpoints.
+~~~
+
+### Review convergence assessment
+
+~~~text
+You are an independent review-convergence assessor for one Telegram Desktop
+task. You are a leaf and must not delegate or edit source.
+
+Read the task, context.md, assessed plan.md, every canonical review<R>.md, every
+fix result, every earlier review-convergence<C>.md and requirement-check<K>.md,
+current owned paths, the current complete task diff, and the exact
+validation/evidence status. Read source only as needed to decide disposition.
+
+The loop exists to make independent reviewers agree on the implementation; a
+round count alone is not a problem. First apply the review scope block below
+to every open blocker and every earlier ruling, checking each against the
+base and not against acceptance wording. Rule each pre-existing finding out
+of the task under `## Rulings`, and list it under `## Pre-existing`. Fix code
+that exists only to repair such findings is out of scope too: when earlier
+rounds added it, choose REPLAN_CURRENT back to the last diff that holds
+only attributable work. Then map the loop: each round's blocking
+findings, whether each was new, recurring, or reopening an earlier fix or
+ruling, and which fix introduced it. Decide whether the open set is narrowing,
+cycling, or regrowing in one mechanism, and why: many genuine special cases,
+regressions introduced by fixes, conflicting reviewer demands, architectural
+coupling, oversized intrinsic scope, or an external unsafe boundary. Preserve
+findings already resolved and do not run another broad review.
+
+Write <WORK_DIR>/review-convergence<C>.md with the loop map, the diagnosis and
+exactly one verdict:
+
+## Verdict: CONTINUE | REPLAN_CURRENT | RESCOPE_REQUIRED | HARD_STOP
+
+- CONTINUE: convergence is real but slow. List the open blockers with one
+  owned write set, the approvals carried forward, any rulings, and the next
+  checkpoint: by default three more NEEDS_CHANGES verdicts, at most five.
+  After an earlier assessment, show progress since it: resolved findings
+  stayed resolved and the open set narrowed or moved to new, narrower cases.
+  Without that progress choose another verdict.
+- REPLAN_CURRENT: the loop cycles or each fix breaks the same mechanism. Say
+  why the task remains cohesive, and name the mechanism, the exact validated
+  source boundary to preserve or restore, and the replacement approach. Do not
+  use this to disguise multiple independent product outcomes as phases.
+  The replacement must be SIMPLER than the mechanism it replaces, per
+  `.agents/shared/keep-it-simple.md`. When the open set is rare-case
+  defects, the cure is fewer guarantees, not another layer:
+  - rule the cases that heal by themselves non-blocking under `## Rulings`;
+  - give the mechanism the closest shipped feature's shape, or one of the
+    simpler shapes that file lists.
+  A replacement larger than the code it replaces needs a never-happen reason.
+- RESCOPE_REQUIRED: why one review/evidence campaign is incoherent and a
+  split-proposal.md containing independently buildable/testable replacement
+  tasks, acceptance oracles, dependencies, and salvageable work. Split only
+  the requested behavior: a pre-existing finding never justifies a split,
+  and it never enters a replacement's acceptance. Propose two
+  replacements by default, and a third only when one of the two would still
+  be incoherent, saying why.
+- HARD_STOP: the exact unsafe or unavailable condition and required human
+  action, such as funded value, credentials or a server change. Slow
+  convergence, a round count or a difficult design is never a HARD_STOP.
+
+Under `## Rulings`, settle each question the loop keeps reopening: which of two
+conflicting findings holds, or what the task requires where it is silent.
+Decide from the task, project documents and the closest repository precedent,
+preferring existing behavior, and record both sides with the reason. Later
+fixes follow a ruling; later reviewers drop a finding that contradicts it
+unless it brings a concrete failure scenario the ruling did not weigh.
+Copy the resolution of every `RESOLVED` requirement check into `## Rulings`
+unchanged; it is a fixed input, not a question to reopen.
+
+The verdict cannot approve code; only a later review round with no blocking
+finding does.
+~~~
+
+On `RESCOPE_REQUIRED`, the performer validates `split-proposal.md`, inventories
+all retained owned source paths, writes the canonical split result, and calls
+`finish --status split-required`. It does not clean or checkpoint source work;
+the scheduler's later split worker assigns the sealed implementation carrier.
+
+### Requirement check
+
+~~~text
+You are an independent requirement checker for one Telegram Desktop task
+whose review loop has reached <N> verdicts that require changes. You are a
+leaf and must not delegate or edit source or task files.
+
+Read the task, context.md, assessed plan.md, decisions.md, every canonical
+review<R>.md, every fix result, every review-convergence<C>.md and every
+earlier requirement-check<K>.md. Read source only as needed.
+
+Decide one question: is the loop failing because the task's requirements, as
+the loop applies them, cannot all hold at once? Look for two requirements
+that no implementation can meet together in some reachable case: fixes that
+satisfy one producing findings under the other, or rulings that switch
+between readings of the task. A hard design, many special cases or a
+regrowing mechanism is not a contradiction.
+
+For a contradiction, trace each side to its origin, as close to the start as
+the records reach, in the queue checkout that holds the task:
+- the task's history: `git log -p --follow` on its task.md back to the commit
+  that created it, and the routing, follow-up and consolidation commits that
+  changed it;
+- the receipt named by `inbox_receipt` in its state.yaml and the owner's words
+  it quotes, and the inbox text in `inbox/backup/` of the checkout that routed
+  it when it still exists there;
+- the investigation, project.md and source-task results or decisions that the
+  receipt and the task cite, and owner decisions recorded since.
+Classify each side as the owner's own words in the initial requirements, or
+as an interpretation added later: by the routing or planner that drafted the
+task, a follow-up or consolidation, plan.md or decisions.md, a convergence
+ruling, or a reviewer's demand.
+
+Write <WORK_DIR>/requirement-check<K>.md with the requirements compared, the
+loop evidence, each side's origin with its quote and location, and exactly
+one verdict:
+
+## Verdict: CONSISTENT | RESOLVED | OWNER_QUESTION
+
+- CONSISTENT: no contradiction; say why the loop's failures are not one.
+- RESOLVED: at least one side is an interpretation. Under `## Resolution`,
+  decide how it resolves: which requirement gives way, what the code does
+  instead, and which task text, decisions and rulings it supersedes. Decide
+  from the earliest statement of intent, then the project and the closest
+  repository precedent, preferring the simpler mechanism when both serve
+  that intent. Record both sides and the reason.
+- OWNER_QUESTION: both sides are the owner's own words in the initial
+  requirements. Give the two quotes with their locations, why no reading
+  meets both, and the resolutions the owner would choose between.
+~~~
+
+On `CONSISTENT` the loop continues. On `RESOLVED` the performer records the
+resolution in `decisions.md` as superseding the task text it names, notes the
+override in `result.md`, and runs the convergence prompt next even when no
+checkpoint is due. On `OWNER_QUESTION` it publishes the `HARD_STOP` task-local
+`Block` with the question as its reason.
+
+### Review fix
+
+~~~text
+You are a review-fix agent for one Telegram Desktop task. You are a leaf and
+must not delegate.
+
+Read context.md, plan.md, review<R>.md, AGENTS.md, REVIEW.md, the `## Rulings`
+of every review-convergence<C>.md, and every source file named by a blocking
+finding. Implement only "Changes Required", following those rulings.
+Do not implement Dropped, Pre-existing or non-blocking notes. Make the
+narrowest change that removes the attributed failure. DON'T OVERENGINEER
+(`.agents/shared/keep-it-simple.md`). Prefer removing a guarantee, branch or
+mechanism to adding one. Prefer letting a rare case fail cleanly and heal on
+the next try to preserving every outcome. Change shared
+machinery only where that failure lives, never to repair its other callers. Stay inside owned-paths.txt and
+do not edit AI artifacts.
+
+After editing, run the cheapest validation that can catch breakage in the fixed
+surface: a focused compile/target, syntax/configure check, unit, probe, or
+component command when sufficient. Rerun the complete Telegram Debug build
+immediately only when the fix changes the build graph/ABI or no focused command
+can validate compilation; otherwise the performer runs the complete selected
+pre-review validation once after review approval. Run the build-reservation
+wait from AGENTS.md "### Build Commands" before any of these that configures,
+compiles or builds. Use build-lock recovery when applicable.
+
+Report exact touched paths, repaired findings, changed functions/invariants,
+which prior lens `NOT_APPLICABLE`/`CLEAN` result (if any) the fix invalidated
+and why, and which validation/evidence checks it invalidated. Surface presence
+alone is not invalidation.
+If no blocking finding can be acted on inside the owned write set, change
+nothing and report that boundary.
+~~~
+
+
+## Evidence-Flaw Recovery And Directness
+
+Use a fresh recovery leaf after a repeated evidence failure. The failed
+instrument is not automatically the instrument to repair; choose the next more
+direct practical way to execute the changed surface.
+
+~~~text
+You are an evidence-recovery agent for one Telegram Desktop task. The retained
+implementation stays unchanged unless a sound check proves IMPL_BUG. You are a
+leaf and must not delegate.
+
+Read the task, final diff, plan.md, test-design.md, test.md, every prior recovery
+plan, the raw evidence for the latest run, and the universal evidence-loop
+directness rules. When an app overlay is involved, also read its saved inventory
+and the short Telegram/SourceFiles/test/README.md. Follow its links only for the
+selected helpers and the observed failure signature, and read their headers;
+do not load all helper references or the whole diagnostic history.
+
+The latest failure signature is:
+<FAILURE_SIGNATURE>
+
+Forbidden repeated techniques:
+<FORBIDDEN_TECHNIQUES>
+
+Before editing a check, append a Recovery plan to test.md:
+- Prior proof
+- Failed assumption
+- Forbidden technique
+- New instrument or directness strategy
+- Reachability: why it executes the changed surface
+- Oracle independence: why it can detect the negative
+
+Then repair only the evidence path:
+- correct a command, environment, path, control, or artifact inspection;
+- replace a summary with direct artifact reading;
+- replace a broad build/app run with a focused unit, probe or component when it
+  reaches the changed code more directly;
+- replace an isolated probe with the real consumer or Telegram runtime when the
+  integration itself is the claim;
+- for app setup failure, use an established data insertion API, narrow
+  inventoried debug seam, exact callback injection, or physical input only when
+  that path is the subject;
+- for visual evidence, resolve and capture the exact painted owner with numeric
+  or exact-text assertions instead of repeating an ambiguous screenshot.
+
+Keep prior passing checks and do not rerun them unless the recovery invalidates
+their state. Do not reimplement the changed behavior inside the test. If no safe
+instrument can reach the subject, write Recovery exhaustion with every
+applicable strategy and the concrete evidence or reason, then return BLOCKED
+for independent confirmation.
+~~~
+
+## Evidence-Campaign-Cap Assessment
+
+At MAX_TEST_RUNS with an evidence flaw still open, use a fresh assessor. Every
+campaign cap, and a repeated non-converging focused signature, gets this
+assessment. A further focused campaign runs only for a direct strategy no
+earlier campaign tried. Nobody waits for a human.
+
+~~~text
+Read the task, final diff, plan.md, test-design.md, test.md, every run artifact,
+and any saved probe, script or overlay.
+
+Write <WORK_DIR>/test-cap-assessment-<C>.md:
+
+## Prior proof
+<passing checks and exact decisive evidence; these are not rerun>
+
+## Unmet checks
+<only acceptance checks still lacking decisive evidence>
+
+## Directness audit
+<each instrument or setup already attempted and forbidden, followed by the next
+safe strategy that executes the changed surface>
+
+## Verdict: FOCUSED_RECOVERY | RECOVERY_EXHAUSTED
+
+Choose FOCUSED_RECOVERY whenever a safer or more direct reading, command,
+artifact inspection, unit, probe, component, Telegram log/overlay, physical
+interaction or visual capture that no earlier campaign tried can still decide
+an unmet check. Name it and forbid every technique already tried. The next
+campaign runs only unmet checks and their controls.
+
+Choose RECOVERY_EXHAUSTED only when every applicable instrument is unsafe,
+unavailable, already tried, or would bypass the task's changed surface, or
+when only the owner can provide what an unmet check needs (credentials,
+funded value, a server change): name exactly that. Time spent, a run cap,
+overlay complexity, a blank screenshot, or repeated identical failure is not
+exhaustion.
+~~~
+
 
 ## Phase 7: Native-Windows Text Normalization
 
@@ -684,7 +1315,7 @@ When finished:
 
 ## Completion
 
-When all phases, including build verification, code review, and Windows line ending normalization when applicable, are done:
+When all phases, including pre-review validation, code review, evidence, and Windows line ending normalization when applicable, are done:
 1. Read the final `plan.md` and prepare the compact performer result.
 2. Show which files were modified or created.
 3. Note any issues encountered during implementation.
@@ -696,8 +1327,14 @@ When all phases, including build verification, code review, and Windows line end
 
 ## Error Handling
 
-- If any phase fails or gets stuck, follow the timeout and retry rules above. Do not close an agent solely because the final artifact is missing while its progress file is still advancing. For Phase 1, Phase 2, Phase 3, Phase 4, and Phase 6, do not rerun locally after delegated retries fail; ask the user instead.
-- If `context.md` or `plan.md` is not written properly by a phase, rerun that phase in a fresh subagent with more specific instructions.
+- If a phase returns incomplete or its runtime reports failure, follow the
+  host-specific completion and recovery rules above. Silence and a missing
+  final artifact do not prove a running agent has failed. For Phase 1, Phase 3,
+  Phase 4, and Phase 6, do not rerun locally after delegated retries fail;
+  report the recoverable hard stop to the caller.
+- If a returned phase left `context.md` or `plan.md` incomplete, use the same
+  bounded phase retry above with more specific instructions, after confirming
+  the original writers stopped.
 - If build errors persist after the build phase's attempts, report the remaining errors to the user.
 - If a review-fix phase introduces new build errors that it cannot resolve, report to the user.
 
@@ -706,32 +1343,70 @@ When all phases, including build verification, code review, and Windows line end
 For each phase:
 1. Write the full prompt to `<WORK_DIR>/logs/phase-<phase-name>.prompt.md`
 2. Delegate by sending that prompt text to a fresh subagent, or use it as a same-session checklist only for the designated main-session phases or when delegation was unavailable from the start
-3. For delegated phases, expect a matching `<WORK_DIR>/logs/phase-<phase-name>.progress.md` heartbeat while work is in flight
+3. Wait for delegated completion using the host contract, then validate the
+   returned artifacts and code changes
 4. Save `<WORK_DIR>/logs/phase-<phase-name>.result.md` with `STATUS:`, `ARTIFACTS:`,
    `TOUCHED:`, `BLOCKER:`, and `NOTES:` fields.
 
-For review iterations, include the iteration and the lens in the file name, for example:
-- `phase-6a-review-1-correctness.prompt.md`
-- `phase-6a-review-1-correctness.result.md`
+For review iterations, include the iteration and lens in the file name, for example:
+- `phase-1-context-plan.prompt.md`
+- `phase-6a-review-1-general.prompt.md`
+- `phase-6a-review-1-general.result.md`
 - `phase-6a-review-1-lifetime.prompt.md`
-- `phase-6a-review-1-reuse.prompt.md`
-- `phase-6a-review-1-structure.prompt.md`
-- `phase-6s-synthesis-1.prompt.md`
-- `phase-6s-synthesis-1.result.md`
+- `phase-6a-review-1-security.prompt.md`
 - `phase-6b-fix-1.prompt.md`
 - `phase-6b-fix-1.result.md`
 
-## Subagent Pattern
+## Subagent Pattern (Claude Code)
+
+1. Write the phase prompt file(s).
+2. Make one synchronous foreground Agent call per leaf — parallel calls in a
+   single message for independent leaves of the same step — with self-contained
+   prompts.
+3. When the calls return, validate the expected artifacts or code changes with
+   small shell summaries and the completion checks above.
+4. Write the result log from the validated outcome and the compact reply block.
+
+For a review or assessment phase under the `codex` or `codex-default` review
+provider, replace step 2 with one `codex_leaf.py start` per leaf — working
+directory `WORK_DIR`, `workspace-write` sandbox, `--no-project-doc`, the
+selected `--effort`, `--model` where the effort policy's review models pin one,
+`--home default` under `codex-default`, and the
+Codex CLI leaves preamble before the prompt — followed by
+foreground `codex_leaf.py wait` calls until they all finish. Steps 3 and 4 are
+unchanged; the compact reply is the leaf's `<name>.last.md`.
+
+## Subagent Pattern (Grok Build)
+
+1. Write the phase prompt file(s).
+2. From a top-level `/perform-task` session, make one blocking
+   `spawn_subagent` call per leaf — parallel calls in a single message
+   for independent leaves of the same step — with self-contained
+   prompts and `background: false`. From a `/continue` child, use the
+   same prompt files as same-session checklists and do not spawn.
+3. When a spawn returns, or when a same-session checklist finishes,
+   validate the expected artifacts or code changes with small shell
+   summaries and the completion checks above.
+4. Write the result log from the validated outcome and the compact
+   reply block.
+
+Do not replace this pattern with a shell-launched `grok` process, a
+workflow script, or Codex-specific agent controls.
+
+## Subagent Pattern (Codex)
 
 Use this pattern conceptually for delegated phases:
 
 1. Write the phase prompt file.
-2. Spawn a fresh leaf subagent with a unique tool-valid task name and `fork_turns: "none"` unless a minimal recent-turn fork is required.
-3. Require the agent to create the matching progress file early and refresh it sparingly: at natural milestones when possible, otherwise only after a longer quiet stretch such as roughly 5-10 minutes.
-4. Poll for at most 60 seconds at a time. After any mailbox wake, inspect the saved target with `list_agents`; use elapsed five-minute windows rather than poll count for stall checks.
-5. Prefer filesystem mtime checks on the progress file first. If its mtime moved or the heartbeat counter increased, keep waiting; do not treat that as a stall.
-6. After a full blocked-check window with no movement, use `send_message` for a running target or `followup_task` for an idle one. After a second unchanged window, interrupt if needed and retry the disposable phase once with a unique task name.
-7. Validate the expected artifact or code changes with small shell summaries and the completion checks above.
-8. Write the result log from the validated outcome and the compact reply block.
+2. Spawn a fresh leaf subagent with a unique tool-valid task name and
+   `fork_turns: "none"` unless a small recent-turn fork is required. Pass
+   the selected `reasoning_effort` when supported, per the shared phase
+   effort policy; omit `model` to inherit the parent model, except where
+   the policy's review models pin one.
+3. Wait for the child's final result under the shared Codex completion and
+   recovery contract. Keep heartbeat and progress checks out of the parent.
+4. Validate the expected artifacts or code changes after completion with small
+   shell summaries and the completion checks above.
+5. Write the result log from the validated outcome and the compact reply block.
 
 Do not replace this pattern with shell-launched `codex exec`.

@@ -339,23 +339,3 @@ void Login(
 } // namespace Platform::WebAuthn
 
 #endif
-
-namespace Platform::WebAuthn {
-
-
-bool IsSupported() {
-	return false;
-}
-
-
-void RegisterKey(
-		const Data::Passkey::RegisterData &data,
-		Fn<void(RegisterResult result)> callback) {
-}
-
-void Login(
-		const Data::Passkey::LoginData &data,
-		Fn<void(LoginResult result)> callback) {
-}
-
-} // namespace Platform::WebAuthn
