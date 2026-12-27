@@ -1,9 +1,22 @@
 @echo OFF
 REM ClauGram - build all third-party dependencies on Windows (x64, Qt 6).
 REM Run once before scripts\build-win.bat. Takes hours and ~26 GB.
+REM Usage:  scripts\prepare-win.bat [debug|release]   (default: debug)
+REM   debug   - Debug libraries only: enough for development builds.
+REM   release - Debug AND Release libraries: required for production builds
+REM             (scripts\build-win.bat Release) and the installer.
 REM Completed stages are cached, so re-running resumes where it stopped.
 
 setlocal
+
+set "MODE=%~1"
+if "%MODE%"=="" set "MODE=debug"
+set "SKIP=skip-release"
+if /I "%MODE%"=="release" set "SKIP="
+if /I not "%MODE%"=="debug" if /I not "%MODE%"=="release" (
+  echo [ClauGram] Unknown mode "%MODE%". Use debug or release.
+  exit /b 1
+)
 
 for %%I in ("%~dp0..\..") do set "BUILD_PATH=%%~fI"
 
@@ -48,12 +61,13 @@ if %errorlevel% neq 0 exit /b 1
 
 REM Since tdesktop v7.5 Qt 6 is the only option (qt_version.py), so the old
 REM "qt6" switch is gone; prepare.py would silently ignore it anyway.
-REM "skip-release" - Debug-only dependencies; much faster, enough to develop.
+REM "skip-release" - Debug-only dependencies (debug mode); much faster.
 REM "silent"       - REQUIRED non-interactively: otherwise a stale stage asks
 REM                  "(r)ebuild, rebuild (a)ll, (s)kip, (p)rint, (q)uit?" and
 REM                  blocks forever in msvcrt.getch(), which reads the console
 REM                  directly and ignores redirected stdin.
-call "%~dp0..\Telegram\build\prepare\win.bat" skip-release silent
+echo [ClauGram] Mode=%MODE%
+call "%~dp0..\Telegram\build\prepare\win.bat" %SKIP% silent
 set RESULT=%errorlevel%
 
 echo [ClauGram] prepare finished %DATE% %TIME% exit=%RESULT%

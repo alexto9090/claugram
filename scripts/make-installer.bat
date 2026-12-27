@@ -41,6 +41,10 @@ for /f "tokens=1 delims=-" %%N in ("%RAW%") do set "NUMERIC=%%N"
 
 echo [ClauGram] Version:  %RAW% (%NUMERIC%.0)
 echo [ClauGram] Config:   %CONFIG%
+if /I "%CONFIG%"=="Debug" (
+  echo [ClauGram] WARNING: Debug installer - unoptimized, debug heap and
+  echo [ClauGram]          asserts. For internal testing only, never for daily use.
+)
 echo [ClauGram] Source:   %SOURCE_DIR%\ClauGram.exe
 
 "%ISCC%" /Q ^
